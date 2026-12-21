@@ -1,0 +1,15 @@
+# Throwaway prototype, kept out of the repo
+/sketch/
+
+# direnv cache
+.direnv/
+
+# Rust build output
+/waybar-front/target/
+
+# Go: local GOPATH / module cache / installed tools (see backend/flake.nix)
+/backend/.go/
+/backend/bin/
+
+# dev.sh pid + log files
+.run/
