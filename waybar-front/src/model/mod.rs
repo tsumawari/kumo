@@ -4,11 +4,15 @@
 //! Go backend API without rewriting UI components.
 
 pub mod calendar_event;
+pub mod calendar_projection;
 pub mod rating;
 pub mod task;
+pub mod time;
+pub mod user;
 
 pub use calendar_event::CalendarEvent;
 pub use task::Task;
+pub use user::User;
 
 use gtk::glib;
 

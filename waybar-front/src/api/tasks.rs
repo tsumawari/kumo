@@ -1,0 +1,235 @@
+//! Task API endpoints (`/api/users/{userID}/tasks`) mirroring all backend actions.
+
+use gtk::glib;
+use serde::{Deserialize, Serialize};
+use std::time::Duration;
+
+use crate::api::client::{ApiClient, ApiError};
+use crate::model::{Task, time};
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CreateTaskRequest {
+    pub title: String,
+    pub category: String,
+    pub deadline: String,
+    pub enjoyment: u8,
+    pub priority: u8,
+    pub work_time_seconds: u64,
+}
+
+impl From<&Task> for CreateTaskRequest {
+    fn from(t: &Task) -> Self {
+        Self {
+            title: t.title.clone(),
+            category: t.category.clone(),
+            deadline: time::to_rfc3339(&t.deadline),
+            enjoyment: t.enjoyment.get(),
+            priority: t.priority.get(),
+            work_time_seconds: t.work_time.as_secs(),
+        }
+    }
+}
+
+/// Partial update payload allowing any subset of a Task's attributes to be edited.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct TaskPatch {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub category: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub deadline: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub enjoyment: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub priority: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub work_time_seconds: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub finished: Option<bool>,
+}
+
+#[derive(Debug, Deserialize)]
+struct TaskDto {
+    id: u64,
+    user_id: u64,
+    title: String,
+    category: String,
+    deadline: String,
+    enjoyment: u8,
+    priority: u8,
+    work_time_seconds: u64,
+    finished: bool,
+}
+
+impl TryFrom<TaskDto> for Task {
+    type Error = ApiError;
+
+    fn try_from(dto: TaskDto) -> Result<Self, Self::Error> {
+        let deadline = time::from_rfc3339(&dto.deadline).map_err(ApiError::Decode)?;
+        Task::for_user(
+            dto.id,
+            dto.user_id,
+            dto.title,
+            dto.category,
+            deadline,
+            dto.enjoyment,
+            dto.priority,
+            Duration::from_secs(dto.work_time_seconds),
+            dto.finished,
+        )
+        .map_err(|e| ApiError::InvalidDomain(e.to_string()))
+    }
+}
+
+#[allow(dead_code)]
+impl ApiClient {
+    /// Fetches all tasks belonging to `user_id`.
+    pub fn get_user_tasks(&self, user_id: u64) -> Result<Vec<Task>, ApiError> {
+        let dtos: Vec<TaskDto> = self.get_json(&format!("/api/users/{user_id}/tasks"))?;
+        dtos.into_iter().map(Task::try_from).collect()
+    }
+
+    /// Fetches a single task owned by `user_id`.
+    pub fn get_task(&self, user_id: u64, task_id: u64) -> Result<Task, ApiError> {
+        let dto: TaskDto = self.get_json(&format!("/api/users/{user_id}/tasks/{task_id}"))?;
+        Task::try_from(dto)
+    }
+
+    /// Creates a new unfinished task (`finished = false`) for `user_id`.
+    pub fn add_task(&self, user_id: u64, req: &CreateTaskRequest) -> Result<Task, ApiError> {
+        let dto: TaskDto = self.post_json(&format!("/api/users/{user_id}/tasks"), req)?;
+        Task::try_from(dto)
+    }
+
+    /// Deletes a task belonging to `user_id`.
+    pub fn delete_task(&self, user_id: u64, task_id: u64) -> Result<(), ApiError> {
+        self.delete_empty(&format!("/api/users/{user_id}/tasks/{task_id}"))
+    }
+
+    /// Edits any combination of attributes on a user's task.
+    pub fn update_task(
+        &self,
+        user_id: u64,
+        task_id: u64,
+        patch: &TaskPatch,
+    ) -> Result<Task, ApiError> {
+        let dto: TaskDto =
+            self.patch_json(&format!("/api/users/{user_id}/tasks/{task_id}"), patch)?;
+        Task::try_from(dto)
+    }
+
+    // Single-attribute DRY wrappers over `update_task`
+
+    pub fn update_task_title(
+        &self,
+        user_id: u64,
+        task_id: u64,
+        title: impl Into<String>,
+    ) -> Result<Task, ApiError> {
+        self.update_task(
+            user_id,
+            task_id,
+            &TaskPatch {
+                title: Some(title.into()),
+                ..Default::default()
+            },
+        )
+    }
+
+    pub fn update_task_category(
+        &self,
+        user_id: u64,
+        task_id: u64,
+        category: impl Into<String>,
+    ) -> Result<Task, ApiError> {
+        self.update_task(
+            user_id,
+            task_id,
+            &TaskPatch {
+                category: Some(category.into()),
+                ..Default::default()
+            },
+        )
+    }
+
+    pub fn update_task_deadline(
+        &self,
+        user_id: u64,
+        task_id: u64,
+        deadline: &glib::DateTime,
+    ) -> Result<Task, ApiError> {
+        self.update_task(
+            user_id,
+            task_id,
+            &TaskPatch {
+                deadline: Some(time::to_rfc3339(deadline)),
+                ..Default::default()
+            },
+        )
+    }
+
+    pub fn update_task_enjoyment(
+        &self,
+        user_id: u64,
+        task_id: u64,
+        enjoyment: u8,
+    ) -> Result<Task, ApiError> {
+        self.update_task(
+            user_id,
+            task_id,
+            &TaskPatch {
+                enjoyment: Some(enjoyment),
+                ..Default::default()
+            },
+        )
+    }
+
+    pub fn update_task_priority(
+        &self,
+        user_id: u64,
+        task_id: u64,
+        priority: u8,
+    ) -> Result<Task, ApiError> {
+        self.update_task(
+            user_id,
+            task_id,
+            &TaskPatch {
+                priority: Some(priority),
+                ..Default::default()
+            },
+        )
+    }
+
+    pub fn update_task_work_time(
+        &self,
+        user_id: u64,
+        task_id: u64,
+        work_time: Duration,
+    ) -> Result<Task, ApiError> {
+        self.update_task(
+            user_id,
+            task_id,
+            &TaskPatch {
+                work_time_seconds: Some(work_time.as_secs()),
+                ..Default::default()
+            },
+        )
+    }
+
+    pub fn update_task_finished(
+        &self,
+        user_id: u64,
+        task_id: u64,
+        finished: bool,
+    ) -> Result<Task, ApiError> {
+        self.update_task(
+            user_id,
+            task_id,
+            &TaskPatch {
+                finished: Some(finished),
+                ..Default::default()
+            },
+        )
+    }
+}

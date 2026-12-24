@@ -1,11 +1,16 @@
 //! Chat page (2/3 left chat history + multiline input, 1/3 right logo + queue).
+//!
+//! Accepting a queued `Proposal` persists the Task or CalendarEvent to the Go
+//! backend asynchronously via `ApiClient` and triggers a schedule refresh.
 
 use gtk::prelude::*;
-use gtk::{gdk, glib, pango};
+use gtk::{gdk, gio, glib, pango};
+use std::cell::Cell;
 use std::rc::Rc;
 
+use crate::api::{ApiClient, CreateEventRequest, CreateTaskRequest};
 use crate::demo_data;
-use crate::model::{ChatMessage, Sender};
+use crate::model::{ChatMessage, Proposal, Sender};
 use crate::ui::logo::KumoLogo;
 use crate::ui::proposal_card::ProposalAction;
 use crate::ui::proposal_queue::ProposalQueue;
@@ -14,11 +19,19 @@ pub struct ChatPage {
     root: gtk::Grid,
     messages_box: gtk::Box,
     text_view: gtk::TextView,
+    hint_label: gtk::Label,
     _queue: Rc<ProposalQueue>,
 }
 
 impl ChatPage {
-    pub fn new() -> Rc<Self> {
+    pub fn new<F>(
+        api: ApiClient,
+        active_user_id: Rc<Cell<Option<u64>>>,
+        on_data_changed: F,
+    ) -> Rc<Self>
+    where
+        F: Fn() + 'static,
+    {
         // 3-column homogeneous grid: columns 0..2 = chat (2/3), column 2 = right sidebar (1/3)
         let root = gtk::Grid::new();
         root.add_css_class("chat-page");
@@ -45,7 +58,6 @@ impl ChatPage {
         history_scroll.add_css_class("kumo-scroll");
         history_scroll.add_css_class("chat-history-frame");
 
-        // Auto-scroll to bottom whenever new messages are appended.
         history_scroll.vadjustment().connect_changed(|adj| {
             let adj = adj.clone();
             glib::idle_add_local_once(move || adj.set_value(adj.upper() - adj.page_size()));
@@ -89,19 +101,19 @@ impl ChatPage {
 
         let input_footer = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         input_footer.add_css_class("chat-input-footer");
-        let hint = gtk::Label::builder()
-            .label("Placeholder mode")
+        let hint_label = gtk::Label::builder()
+            .label("Connecting to backend…")
             .xalign(0.0)
             .hexpand(true)
             .build();
-        hint.add_css_class("chat-input-hint");
+        hint_label.add_css_class("chat-input-hint");
 
         let send_btn = gtk::Button::with_label("Send");
         send_btn.add_css_class("chat-send-btn");
         send_btn.set_sensitive(false);
         send_btn.set_cursor_from_name(Some("pointer"));
 
-        input_footer.append(&hint);
+        input_footer.append(&hint_label);
         input_footer.append(&send_btn);
 
         input_frame.append(&input_overlay);
@@ -119,22 +131,74 @@ impl ChatPage {
         let logo = KumoLogo::new(190, 132);
         right_col.append(logo.widget());
 
+        let on_data_changed: Rc<dyn Fn()> = Rc::new(on_data_changed);
         let messages_for_queue = messages_box.clone();
         let queue = ProposalQueue::new(demo_data::initial_proposals(), move |proposal, action| {
-            let verb = match action {
-                ProposalAction::Accept => "Added",
-                ProposalAction::Reject => "Canceled",
-            };
-            let msg = ChatMessage {
-                sender: Sender::Kumo,
-                body: format!(
-                    "{verb} {} \"{}\".",
-                    proposal.kind().label().to_lowercase(),
-                    proposal.title()
-                ),
-                timestamp: current_hhmm(),
-            };
-            append_bubble(&messages_for_queue, &msg);
+            match action {
+                ProposalAction::Reject => {
+                    append_bubble(
+                        &messages_for_queue,
+                        &ChatMessage {
+                            sender: Sender::Kumo,
+                            body: format!(
+                                "Canceled {} \"{}\".",
+                                proposal.kind().label().to_lowercase(),
+                                proposal.title()
+                            ),
+                            timestamp: current_hhmm(),
+                        },
+                    );
+                }
+                ProposalAction::Accept => {
+                    let api = api.clone();
+                    let user_cell = active_user_id.clone();
+                    let cached_uid = user_cell.get();
+                    let messages = messages_for_queue.clone();
+                    let on_changed = on_data_changed.clone();
+
+                    glib::spawn_future_local(async move {
+                        let outcome = gio::spawn_blocking(move || {
+                            let uid = match cached_uid {
+                                Some(id) => id,
+                                None => api.ensure_default_user()?.id,
+                            };
+                            let reply = match &proposal {
+                                Proposal::Task(task) => {
+                                    let saved = api.add_task(uid, &CreateTaskRequest::from(task))?;
+                                    format!("Added task \"{}\" (#{}).", saved.title, saved.id)
+                                }
+                                Proposal::Event(ev) => {
+                                    let saved = api.add_event(uid, &CreateEventRequest::from(ev))?;
+                                    format!(
+                                        "Added event \"{}\" to your schedule (#{}).",
+                                        saved.title, saved.id
+                                    )
+                                }
+                            };
+                            Ok::<(u64, String), crate::api::ApiError>((uid, reply))
+                        })
+                        .await;
+
+                        let body = match outcome {
+                            Ok(Ok((uid, text))) => {
+                                user_cell.set(Some(uid));
+                                on_changed();
+                                text
+                            }
+                            Ok(Err(err)) => format!("Could not save to backend: {err}"),
+                            Err(_) => "Could not save to backend (worker error).".into(),
+                        };
+                        append_bubble(
+                            &messages,
+                            &ChatMessage {
+                                sender: Sender::Kumo,
+                                body,
+                                timestamp: current_hhmm(),
+                            },
+                        );
+                    });
+                }
+            }
         });
         right_col.append(queue.widget());
 
@@ -145,6 +209,7 @@ impl ChatPage {
             root,
             messages_box,
             text_view,
+            hint_label,
             _queue: queue,
         });
 
@@ -152,7 +217,6 @@ impl ChatPage {
             append_bubble(&page.messages_box, &msg);
         }
 
-        // Keep placeholder & send button synced with TextBuffer content
         {
             let ph = placeholder.clone();
             let sb = send_btn.clone();
@@ -163,13 +227,11 @@ impl ChatPage {
             });
         }
 
-        // Send button click
         {
             let p = page.clone();
             send_btn.connect_clicked(move |_| p.submit());
         }
 
-        // Enter sends; Shift+Enter inserts a newline
         {
             let keys = gtk::EventControllerKey::new();
             let p = page.clone();
@@ -194,6 +256,10 @@ impl ChatPage {
 
     pub fn focus_input(&self) {
         self.text_view.grab_focus();
+    }
+
+    pub fn set_status_hint(&self, text: &str) {
+        self.hint_label.set_label(text);
     }
 
     fn submit(&self) {

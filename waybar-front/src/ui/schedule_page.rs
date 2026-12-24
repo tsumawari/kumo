@@ -1,19 +1,21 @@
 //! Schedule page:
 //! - Centered `Daily | Weekly | Monthly` toggle (reusing `SegmentedToggle`)
 //! - Period navigation bar (`<`, period label, `>`, `Today`)
-//! - Reusable `CalendarGrid` subdivided into hours / days / weeks
+//! - Reusable `CalendarGrid` showing live backend `CalendarEvent`s (or demo data offline)
 
 use gtk::prelude::*;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use crate::demo_data;
-use crate::model::{PeriodCursor, ScheduleView};
+use crate::model::{CalendarEvent, PeriodCursor, ScheduleView, calendar_projection};
 use crate::ui::calendar_grid::CalendarGrid;
 use crate::ui::segmented_toggle::SegmentedToggle;
 
 pub struct SchedulePage {
     root: gtk::Box,
+    backend_events: Rc<RefCell<Option<Vec<CalendarEvent>>>>,
+    refresh: Rc<dyn Fn()>,
     _view_toggle: SegmentedToggle<ScheduleView>,
 }
 
@@ -26,6 +28,7 @@ impl SchedulePage {
 
         let view_state = Rc::new(Cell::new(ScheduleView::Daily));
         let cursor_state = Rc::new(Cell::new(PeriodCursor::current()));
+        let backend_events: Rc<RefCell<Option<Vec<CalendarEvent>>>> = Rc::new(RefCell::new(None));
 
         let initial_spec = demo_data::build_calendar(view_state.get(), cursor_state.get());
         let period_label = gtk::Label::new(Some(&initial_spec.period_label));
@@ -33,20 +36,26 @@ impl SchedulePage {
 
         let grid = CalendarGrid::new(initial_spec);
 
-        // Shared refresh closure invoked by view switches and prev/next/today buttons
         let refresh: Rc<dyn Fn()> = {
             let view_state = view_state.clone();
             let cursor_state = cursor_state.clone();
+            let backend_events = backend_events.clone();
             let period_label = period_label.clone();
             let grid = grid.clone();
             Rc::new(move || {
-                let spec = demo_data::build_calendar(view_state.get(), cursor_state.get());
+                let view = view_state.get();
+                let cursor = cursor_state.get();
+                let spec = match backend_events.borrow().as_ref() {
+                    Some(events) if !events.is_empty() => {
+                        calendar_projection::project_events(events, view, cursor)
+                    }
+                    _ => demo_data::build_calendar(view, cursor),
+                };
                 period_label.set_label(&spec.period_label);
                 grid.set_spec(spec);
             })
         };
 
-        // Top controls row: centered `Daily | Weekly | Monthly` pill
         let controls = gtk::CenterBox::new();
         controls.add_css_class("schedule-controls");
 
@@ -67,7 +76,6 @@ impl SchedulePage {
         };
         controls.set_center_widget(Some(view_toggle.widget()));
 
-        // Right-aligned compact period navigation (`<  Dec 21 – Dec 27, 2026  >`)
         let nav = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         nav.add_css_class("schedule-nav");
         nav.set_valign(gtk::Align::Center);
@@ -120,12 +128,20 @@ impl SchedulePage {
 
         Rc::new(Self {
             root,
+            backend_events,
+            refresh,
             _view_toggle: view_toggle,
         })
     }
 
     pub fn widget(&self) -> &gtk::Box {
         &self.root
+    }
+
+    /// Replaces the displayed calendar events with live data fetched from the backend.
+    pub fn set_events(&self, events: Vec<CalendarEvent>) {
+        *self.backend_events.borrow_mut() = Some(events);
+        (self.refresh)();
     }
 }
 

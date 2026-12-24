@@ -1,0 +1,8 @@
+.go/
+.run/
+.direnv/
+bin/
+flake.nix
+flake.lock
+dev.sh
+.envrc

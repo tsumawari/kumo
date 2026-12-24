@@ -33,6 +33,8 @@ impl std::error::Error for CalendarEventError {}
 #[derive(Clone, Debug)]
 pub struct CalendarEvent {
     pub id: u64,
+    #[allow(dead_code)]
+    pub user_id: u64,
     pub title: String,
     pub category: String,
     pub start: glib::DateTime,
@@ -49,12 +51,25 @@ impl CalendarEvent {
         end: glib::DateTime,
         priority: u8,
     ) -> Result<Self, CalendarEventError> {
+        Self::for_user(id, 0, title, category, start, end, priority)
+    }
+
+    pub fn for_user(
+        id: u64,
+        user_id: u64,
+        title: impl Into<String>,
+        category: impl Into<String>,
+        start: glib::DateTime,
+        end: glib::DateTime,
+        priority: u8,
+    ) -> Result<Self, CalendarEventError> {
         if end.to_unix() < start.to_unix() {
             return Err(CalendarEventError::EndBeforeStart);
         }
         let priority = EventPriority::new(priority).map_err(CalendarEventError::InvalidPriority)?;
         Ok(Self {
             id,
+            user_id,
             title: title.into(),
             category: category.into(),
             start,

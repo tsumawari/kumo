@@ -4,6 +4,7 @@
 //! - `kumo-front`       -> toggle visibility (first run starts and shows it)
 //! - `kumo-front hide`  -> hide the popup if running
 
+mod api;
 mod demo_data;
 mod model;
 mod ui;

@@ -1,0 +1,36 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: kumo-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-kumo}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-kumo}
+      POSTGRES_DB: ${POSTGRES_DB:-kumo}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-kumo} -d ${POSTGRES_DB:-kumo}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: kumo-backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PORT: 8080
+      DATABASE_URL: postgres://${POSTGRES_USER:-kumo}:${POSTGRES_PASSWORD:-kumo}@postgres:5432/${POSTGRES_DB:-kumo}?sslmode=disable
+    ports:
+      - "${BACKEND_PORT:-8080}:8080"
+
+volumes:
+  postgres_data:

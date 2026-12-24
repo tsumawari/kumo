@@ -16,6 +16,8 @@ use crate::model::rating::{Enjoyment, OutOfRangeError, TaskPriority};
 #[derive(Clone, Debug)]
 pub struct Task {
     pub id: u64,
+    #[allow(dead_code)]
+    pub user_id: u64,
     pub title: String,
     pub category: String,
     pub deadline: glib::DateTime,
@@ -36,15 +38,32 @@ impl Task {
         priority: u8,
         work_time: Duration,
     ) -> Result<Self, OutOfRangeError> {
+        Self::for_user(id, 0, title, category, deadline, enjoyment, priority, work_time, false)
+    }
+
+    /// Reconstructs a task with explicit `user_id` and `finished` state (used by API DTOs).
+    #[allow(clippy::too_many_arguments)]
+    pub fn for_user(
+        id: u64,
+        user_id: u64,
+        title: impl Into<String>,
+        category: impl Into<String>,
+        deadline: glib::DateTime,
+        enjoyment: u8,
+        priority: u8,
+        work_time: Duration,
+        finished: bool,
+    ) -> Result<Self, OutOfRangeError> {
         Ok(Self {
             id,
+            user_id,
             title: title.into(),
             category: category.into(),
             deadline,
             enjoyment: Enjoyment::new(enjoyment)?,
             priority: TaskPriority::new(priority)?,
             work_time,
-            finished: false,
+            finished,
         })
     }
 

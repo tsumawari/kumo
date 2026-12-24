@@ -2,7 +2,7 @@
 
 Kumo is a Waybar-integrated AI task & calendar assistant composed of:
 - `waybar-front/` — Native Rust + GTK4 + `gtk4-layer-shell` popup UI.
-- `backend/` — Go backend server (planned next iteration; Nix dev shell ready).
+- `backend/` — Go REST API backend + PostgreSQL persistence (`pgx/v5`), containerized via `backend/Dockerfile` and root `docker-compose.yml`.
 - `sketch/` — Gitignored throwaway prototype (do **not** add production code here).
 
 ---
@@ -30,18 +30,24 @@ Kumo is a Waybar-integrated AI task & calendar assistant composed of:
 
 | Path | Responsibility / Reusable Building Blocks |
 | --- | --- |
-| `Cargo.toml` | Crate `kumo-front` (`gtk4` 0.11.5 `v4_12`, `gtk4-layer-shell` 0.9.0). |
+| `Cargo.toml` | Crate `kumo-front` (`gtk4` 0.11.5 `v4_12`, `gtk4-layer-shell` 0.9.0, `serde`, `serde_json`, `ureq` 3.6.0). |
 | `flake.nix` / `dev.sh` | Nix devShell (`cargo`, `rustc`, `gtk4`, `gtk4-layer-shell`) and background runner. |
 | `toggle.sh` | Waybar date-pill click script (closes other menus, toggles `kumo-front`). |
 | `style.css` | Sky-blue / cloud-white frosted-glass theme (`rgba(163, 202, 235, 0.50)` + `backdrop-filter: blur(20px)`). Hot-reloaded on every popup open. |
 | `assets/kumo-logo.png` | Trimmed pixel-art cloud logo embedded via `include_bytes!`. |
 | `src/main.rs` | Single-instance `gtk::Application` (`dev.kumo.Front`), `hide` D-Bus action, sets default `GSK_RENDERER=cairo`. |
-| `src/demo_data.rs` | Placeholder chat messages, queued `Proposal`s, and Daily/Weekly/Monthly calendar projections. |
+| `src/demo_data.rs` | Placeholder chat messages, queued `Proposal`s, and offline Daily/Weekly/Monthly calendar fallback. |
+| `src/api/client.rs` | Shared DRY `ApiClient` (`KUMO_API_URL`, default `http://127.0.0.1:8080`), `ApiError`, `is_healthy()`, and JSON/HTTP helpers. |
+| `src/api/users.rs` | User API calls: `create_user`, `get_user`, `list_users`, `delete_user`, `ensure_default_user`. |
+| `src/api/tasks.rs` | Task API calls: `get_user_tasks`, `get_task`, `add_task`, `delete_task`, `update_task` + DRY single-attribute wrappers (`update_task_{title,category,deadline,enjoyment,priority,work_time,finished}`). |
+| `src/api/events.rs` | Event API calls: `get_user_events`, `get_event`, `add_event`, `delete_event`, `update_event` + DRY single-attribute wrappers (`update_event_{title,category,start,end,priority}`). |
 | `src/model/mod.rs` | Shared models: `Page`, `Sender`, `ChatMessage`, `Proposal` (`Task` \| `Event`), `ProposalKind`, `ScheduleView`, `EventTone`, `CalendarBlock`, `CalendarColumn`, `CalendarSpec`, `PeriodCursor`. |
+| `src/model/user.rs` & `time.rs` | `User` domain model and shared `glib::DateTime` ↔ RFC 3339 conversion helpers. |
 | `src/model/rating.rs` | Reusable `BoundedRating<MIN, MAX>` + aliases `Enjoyment` (1–10), `TaskPriority` (1–10), `EventPriority` (1–3). |
-| `src/model/task.rs` | `Task` object: `id`, `title`, `category`, `deadline`, `enjoyment` (1–10), `priority` (1–10), `work_time`, `finished` (always initializes to `false`). |
-| `src/model/calendar_event.rs` | `CalendarEvent` object: `id`, `title`, `category`, `start`, `end` (`end >= start`), `priority` (1–3). |
-| `src/ui/window.rs` | `AppWindow`: layer-shell overlay (`980×640`, namespace `"kumo"`), single shared `TopBar` + `gtk::Stack` (`ChatPage` / `SchedulePage`), Esc & focus-loss auto-hide, CSS hot-reload. |
+| `src/model/task.rs` | `Task` object: `id`, `user_id`, `title`, `category`, `deadline`, `enjoyment` (1–10), `priority` (1–10), `work_time`, `finished` (always initializes to `false`). |
+| `src/model/calendar_event.rs` | `CalendarEvent` object: `id`, `user_id`, `title`, `category`, `start`, `end` (`end >= start`), `priority` (1–3). |
+| `src/model/calendar_projection.rs` | Projects real backend `&[CalendarEvent]` slices onto `CalendarSpec` for Daily, Weekly, and Monthly views. |
+| `src/ui/window.rs` | `AppWindow`: layer-shell overlay (`980×640`, namespace `"kumo"`), single shared `TopBar` + `gtk::Stack`, background `ApiClient` sync on open/tab-switch, Esc & focus-loss auto-hide, CSS hot-reload. |
 | `src/ui/segmented_toggle.rs` | Reusable pill-shaped `SegmentedToggle<T>` — used for **both** `Chat \| Schedule` and `Daily \| Weekly \| Monthly`. |
 | `src/ui/top_bar.rs` | Single shared top bar (`Chat \| Schedule` toggle on left, placeholder Settings popover on right) mounted once across both pages. |
 | `src/ui/logo.rs` | `KumoLogo`: fixed-size `DrawingArea` rendering `kumo-logo.png` with Cairo `Filter::Nearest` so pixel art stays sharp without inflating parent grids. |
@@ -51,24 +57,46 @@ Kumo is a Waybar-integrated AI task & calendar assistant composed of:
 | `src/ui/calendar_grid.rs` | Reusable subdivided vertical-column `CalendarGrid` renderer for all 3 views: Daily (7 days × 24 hours), Weekly (4 weeks × 7 days), Monthly (12 months × 4 weeks). |
 | `src/ui/schedule_page.rs` | Centered `Daily \| Weekly \| Monthly` `SegmentedToggle`, period navigation (`<`, label, `>`, `Today`), and `CalendarGrid`. |
 
-### `backend/` (Go)
+### `backend/` (Go + PostgreSQL + Docker)
 
 | Path | Responsibility |
 | --- | --- |
-| `flake.nix` / `dev.sh` | Nix devShell (`go_1_26`, `gopls`, `gotools`) and background runner for `./cmd/server` or `./main.go`. |
+| `../docker-compose.yml` / `../.env.example` | Runs PostgreSQL 17 (`postgres:17-alpine`) + `kumo-backend` container with healthchecks and persistent `postgres_data` volume. |
+| `Dockerfile` / `.dockerignore` | Multi-stage `golang:1.26-alpine` -> `alpine:3.21` non-root container build for `./cmd/server`. |
+| `flake.nix` / `dev.sh` | Nix devShell (`go_1_26`, `gopls`, `gotools`) and background runner for `./cmd/server`. |
+| `go.mod` / `go.sum` | Module `github.com/tsumawari/kumo/backend` (`pgx/v5`). |
+| `cmd/server/main.go` | Entrypoint: loads env config, connects to PostgreSQL with retries, runs embedded SQL migrations, serves HTTP API with graceful shutdown. |
+| `internal/config/config.go` | Environment config (`PORT`, `DATABASE_URL`). |
+| `internal/model/validation.go` | Shared DRY validation (`ValidationError`, `ValidateRange`, `ValidateNonEmpty`). |
+| `internal/model/user.go` | `User` and `CreateUserInput`. |
+| `internal/model/task.go` | `Task` (`user_id`, `title`, `category`, `deadline`, `enjoyment` 1–10, `priority` 1–10, `work_time_seconds`, `finished` initialized `false`), `CreateTaskInput`, `UpdateTaskInput`. |
+| `internal/model/calendar_event.go` | `CalendarEvent` (`user_id`, `title`, `category`, `start_time`, `end_time`, `priority` 1–3), `CreateEventInput`, `UpdateEventInput`. |
+| `internal/db/db.go` & `internal/db/migrations/001_init.sql` | `pgxpool` connection helper + embedded PostgreSQL schema (`users`, `tasks`, `calendar_events` with `user_id` FKs, indexes, CHECK constraints). |
+| `internal/store/store.go` | `PostgresStore`, sentinel errors (`ErrNotFound`, `ErrConflict`), pgx error mapping. |
+| `internal/store/user_store.go` | `CreateUser`, `GetUser`, `ListUsers`, `DeleteUser`. |
+| `internal/store/task_store.go` | `GetUserTasks`, `GetTask`, `AddTask`, `DeleteTask`, `UpdateTask` + single-attribute DRY wrappers (`UpdateTaskTitle`, `UpdateTaskCategory`, `UpdateTaskDeadline`, `UpdateTaskEnjoyment`, `UpdateTaskPriority`, `UpdateTaskWorkTime`, `UpdateTaskFinished`). |
+| `internal/store/event_store.go` | `GetUserEvents`, `GetEvent`, `AddEvent`, `DeleteEvent`, `UpdateEvent` + single-attribute DRY wrappers (`UpdateEventTitle`, `UpdateEventCategory`, `UpdateEventStart`, `UpdateEventEnd`, `UpdateEventPriority`). |
+| `internal/httpapi/respond.go` & `router.go` | Shared DRY JSON/error/path-ID helpers, `Store` interface, and stdlib `http.ServeMux` REST router (`/health`, `/api/users/...`). |
+| `internal/httpapi/{user,task,event}_handler.go` | REST handlers for users, per-user tasks, and per-user calendar events. |
 
 ---
 
 ## Build, Test & Run
 
-Run commands from the repo root so `waybar-front/flake.nix`'s `shellHook` doesn't spawn a competing `dev.sh` instance:
+Run commands from the repo root so `flake.nix`'s `shellHook` doesn't spawn a competing `dev.sh` instance:
 
 ```sh
-# Unit tests (Task, CalendarEvent, BoundedRating)
+# Frontend unit tests (Task, CalendarEvent, BoundedRating)
 nix develop ./waybar-front --command cargo test --manifest-path ./waybar-front/Cargo.toml
 
-# Release build (used by toggle.sh)
+# Frontend release build (used by toggle.sh)
 nix develop ./waybar-front --command cargo build --release --manifest-path ./waybar-front/Cargo.toml
+
+# Backend unit tests (model + HTTP API)
+nix develop ./backend --command sh -c 'cd backend && go test ./...'
+
+# Run PostgreSQL + Go backend via Docker Compose
+docker compose up --build -d
 ```
 
 ---
