@@ -127,7 +127,11 @@ impl ChatPage {
             };
             let msg = ChatMessage {
                 sender: Sender::Kumo,
-                body: format!("{verb} {} \"{}\".", proposal.kind.label().to_lowercase(), proposal.title),
+                body: format!(
+                    "{verb} {} \"{}\".",
+                    proposal.kind().label().to_lowercase(),
+                    proposal.title()
+                ),
                 timestamp: current_hhmm(),
             };
             append_bubble(&messages_for_queue, &msg);

@@ -1,13 +1,14 @@
 //! Placeholder data for the initial GUI-only iteration of Kumo.
 //!
-//! All mock messages, proposal cards, and schedule entries live here so they
-//! can be replaced cleanly by backend calls in the next iteration.
+//! Uses the real `Task` and `CalendarEvent` domain objects so the next
+//! iteration can swap these generators for Go backend API calls directly.
 
 use gtk::glib;
+use std::time::Duration;
 
 use crate::model::{
-    CalendarColumn, CalendarEvent, CalendarSpec, ChatMessage, EventTone, PeriodCursor, Proposal,
-    ProposalKind, ScheduleView, Sender,
+    CalendarBlock, CalendarColumn, CalendarEvent, CalendarSpec, ChatMessage, EventTone,
+    PeriodCursor, Proposal, ScheduleView, Sender, Task,
 };
 
 pub fn initial_messages() -> Vec<ChatMessage> {
@@ -31,25 +32,46 @@ pub fn initial_messages() -> Vec<ChatMessage> {
 }
 
 pub fn initial_proposals() -> Vec<Proposal> {
+    let now = glib::DateTime::now_local().expect("local time");
+    let tomorrow = now.add_days(1).unwrap_or(now.clone());
+    let in_two_days = now.add_days(2).unwrap_or(now.clone());
+
+    let task_schema = Task::new(
+        1,
+        "Finish backend schema",
+        "Work",
+        at_hm(&now, 23, 59),
+        6,
+        9,
+        Duration::from_secs(90 * 60),
+    )
+    .expect("valid demo task");
+
+    let task_pr = Task::new(
+        2,
+        "Review PR #14",
+        "Work",
+        at_hm(&tomorrow, 18, 0),
+        7,
+        6,
+        Duration::from_secs(30 * 60),
+    )
+    .expect("valid demo task");
+
+    let event_design = CalendarEvent::new(
+        3,
+        "Design review",
+        "Work",
+        at_hm(&in_two_days, 14, 0),
+        at_hm(&in_two_days, 15, 30),
+        2,
+    )
+    .expect("valid demo event");
+
     vec![
-        Proposal {
-            id: 1,
-            kind: ProposalKind::Task,
-            title: "Finish backend schema".into(),
-            meta: "Today · Priority: High".into(),
-        },
-        Proposal {
-            id: 2,
-            kind: ProposalKind::Task,
-            title: "Review PR #14".into(),
-            meta: "Tomorrow · ~30 min".into(),
-        },
-        Proposal {
-            id: 3,
-            kind: ProposalKind::Event,
-            title: "Design review".into(),
-            meta: "Thu 14:00 – 15:30 · Room 3".into(),
-        },
+        Proposal::Task(task_schema),
+        Proposal::Task(task_pr),
+        Proposal::Event(event_design),
     ]
 }
 
@@ -77,7 +99,6 @@ pub fn build_calendar(view: ScheduleView, cursor: PeriodCursor) -> CalendarSpec 
 fn build_daily_week(cursor: PeriodCursor) -> CalendarSpec {
     let today = glib::DateTime::now_local().expect("local time");
     let anchor = cursor.anchor(ScheduleView::Daily);
-    // glib::DateTime::day_of_week(): 1 = Monday .. 7 = Sunday
     let days_from_monday = anchor.day_of_week() - 1;
     let monday = anchor.add_days(-days_from_monday).unwrap_or(anchor.clone());
     let sunday = monday.add_days(6).unwrap_or(monday.clone());
@@ -100,38 +121,49 @@ fn build_daily_week(cursor: PeriodCursor) -> CalendarSpec {
             now_marker = Some((idx, frac_hour));
         }
 
-        let events = match idx {
+        let events: Vec<CalendarEvent> = match idx {
             0 => vec![
-                ev("Gym session", "07:30 – 08:30", 7.5, 8.5, EventTone::Mint),
-                ev("Deep work", "10:00 – 13:00", 10.0, 13.0, EventTone::Sky),
-                ev("Sync w/ Alex", "15:00 – 16:00", 15.0, 16.0, EventTone::Deep),
+                day_event(10, "Gym session", "Health", &day, (7, 30), (8, 30), 1),
+                day_event(11, "Deep work", "Work", &day, (10, 0), (13, 0), 2),
+                day_event(12, "Sync w/ Alex", "Work", &day, (15, 0), (16, 0), 3),
             ],
             1 => vec![
-                ev("Team standup", "09:30 – 10:15", 9.5, 10.25, EventTone::Deep),
-                ev("API planning", "13:30 – 15:30", 13.5, 15.5, EventTone::Sky),
+                day_event(20, "Team standup", "Work", &day, (9, 30), (10, 15), 3),
+                day_event(21, "API planning", "Work", &day, (13, 30), (15, 30), 2),
             ],
             2 => vec![
-                ev("Lunch w/ Sam", "12:00 – 13:00", 12.0, 13.0, EventTone::Warm),
-                ev("Kumo UI polish", "14:00 – 17:00", 14.0, 17.0, EventTone::Sky),
+                day_event(30, "Lunch w/ Sam", "Social", &day, (12, 0), (13, 0), 1),
+                day_event(31, "Kumo UI polish", "Work", &day, (14, 0), (17, 0), 2),
             ],
             3 => vec![
-                ev("Standup", "09:30 – 10:15", 9.5, 10.25, EventTone::Deep),
-                ev("Design review", "14:00 – 15:30", 14.0, 15.5, EventTone::Mint),
-                ev("Dentist", "16:30 – 17:30", 16.5, 17.5, EventTone::Warm),
+                day_event(40, "Standup", "Work", &day, (9, 30), (10, 15), 3),
+                day_event(41, "Design review", "Work", &day, (14, 0), (15, 30), 2),
+                day_event(42, "Dentist", "Health", &day, (16, 30), (17, 30), 3),
             ],
             4 => vec![
-                ev("Sprint demo", "11:00 – 12:00", 11.0, 12.0, EventTone::Deep),
-                ev("Code review", "14:30 – 16:30", 14.5, 16.5, EventTone::Sky),
+                day_event(50, "Sprint demo", "Work", &day, (11, 0), (12, 0), 3),
+                day_event(51, "Code review", "Work", &day, (14, 30), (16, 30), 2),
             ],
-            5 => vec![ev("Morning run", "09:00 – 10:30", 9.0, 10.5, EventTone::Mint)],
-            _ => vec![ev("Weekly prep", "17:00 – 18:30", 17.0, 18.5, EventTone::Warm)],
+            5 => vec![day_event(60, "Morning run", "Health", &day, (9, 0), (10, 30), 1)],
+            _ => vec![day_event(70, "Weekly prep", "Personal", &day, (17, 0), (18, 30), 1)],
         };
+
+        let blocks = events
+            .iter()
+            .map(|ev| CalendarBlock {
+                title: ev.title.clone(),
+                subtitle: format!("{} · P{}", ev.time_range_label(), ev.priority.get()),
+                start: ev.start.hour() as f64 + ev.start.minute() as f64 / 60.0,
+                end: ev.end.hour() as f64 + ev.end.minute() as f64 / 60.0,
+                tone: ev.tone(),
+            })
+            .collect();
 
         columns.push(CalendarColumn {
             header: (*name).into(),
             subheader: fmt_dt(&day, "%-d"),
             is_current: is_today,
-            events,
+            blocks,
         });
     }
 
@@ -161,22 +193,22 @@ fn build_weekly_month(cursor: PeriodCursor) -> CalendarSpec {
     let mut columns = Vec::with_capacity(4);
 
     for (idx, range) in ranges.iter().enumerate() {
-        let events = match idx {
+        let blocks = match idx {
             0 => vec![
-                ev("Architecture kickoff", "Mon – Tue", 0.1, 1.9, EventTone::Sky),
-                ev("Backend milestone", "Thu", 3.1, 3.9, EventTone::Deep),
+                block("Architecture kickoff", "Mon – Tue · P2", 0.1, 1.9, EventTone::Sky),
+                block("Backend milestone", "Thu · P3", 3.1, 3.9, EventTone::Deep),
             ],
             1 => vec![
-                ev("UI prototype sprint", "Mon – Wed", 0.1, 2.9, EventTone::Mint),
-                ev("Team offsite", "Fri", 4.1, 4.9, EventTone::Warm),
+                block("UI prototype sprint", "Mon – Wed · P1", 0.1, 2.9, EventTone::Mint),
+                block("Team offsite", "Fri · P2", 4.1, 4.9, EventTone::Warm),
             ],
             2 => vec![
-                ev("Calendar sync work", "Tue – Thu", 1.1, 3.9, EventTone::Sky),
-                ev("Weekend hike", "Sat", 5.1, 5.9, EventTone::Mint),
+                block("Calendar sync work", "Tue – Thu · P2", 1.1, 3.9, EventTone::Sky),
+                block("Weekend hike", "Sat · P1", 5.1, 5.9, EventTone::Mint),
             ],
             _ => vec![
-                ev("Release prep", "Mon – Wed", 0.1, 2.9, EventTone::Deep),
-                ev("Demo day", "Fri", 4.1, 4.9, EventTone::Warm),
+                block("Release prep", "Mon – Wed · P3", 0.1, 2.9, EventTone::Deep),
+                block("Demo day", "Fri · P3", 4.1, 4.9, EventTone::Warm),
             ],
         };
 
@@ -184,7 +216,7 @@ fn build_weekly_month(cursor: PeriodCursor) -> CalendarSpec {
             header: format!("Week {}", idx + 1),
             subheader: format!("{month_short} {range}"),
             is_current: same_month && idx == current_week_idx,
-            events,
+            blocks,
         });
     }
 
@@ -226,16 +258,16 @@ fn build_monthly_year(cursor: PeriodCursor) -> CalendarSpec {
     let mut columns = Vec::with_capacity(12);
 
     for (idx, name) in months.iter().enumerate() {
-        let events = match idx {
-            0 => vec![ev("Q1 Goals", "W1 – W2", 0.1, 1.9, EventTone::Sky)],
-            2 => vec![ev("Alpha", "W2 – W3", 1.1, 2.9, EventTone::Deep)],
-            4 => vec![ev("Conference", "W3", 2.1, 2.9, EventTone::Warm)],
-            6 => vec![ev("Summer", "W1 – W3", 0.1, 2.8, EventTone::Mint)],
-            8 => vec![ev("Beta", "W2 – W4", 1.1, 3.9, EventTone::Sky)],
-            10 => vec![ev("Audit", "W1 – W2", 0.1, 1.8, EventTone::Deep)],
+        let blocks = match idx {
+            0 => vec![block("Q1 Goals", "W1 – W2", 0.1, 1.9, EventTone::Sky)],
+            2 => vec![block("Alpha", "W2 – W3", 1.1, 2.9, EventTone::Deep)],
+            4 => vec![block("Conference", "W3", 2.1, 2.9, EventTone::Warm)],
+            6 => vec![block("Summer", "W1 – W3", 0.1, 2.8, EventTone::Mint)],
+            8 => vec![block("Beta", "W2 – W4", 1.1, 3.9, EventTone::Sky)],
+            10 => vec![block("Audit", "W1 – W2", 0.1, 1.8, EventTone::Deep)],
             11 => vec![
-                ev("v1.0", "W2", 1.1, 1.9, EventTone::Mint),
-                ev("Wrap-up", "W4", 3.1, 3.9, EventTone::Warm),
+                block("v1.0", "W2", 1.1, 1.9, EventTone::Mint),
+                block("Wrap-up", "W4", 3.1, 3.9, EventTone::Warm),
             ],
             _ => vec![],
         };
@@ -244,7 +276,7 @@ fn build_monthly_year(cursor: PeriodCursor) -> CalendarSpec {
             header: (*name).into(),
             subheader: format!("{year}"),
             is_current: same_year && idx == current_month_idx,
-            events,
+            blocks,
         });
     }
 
@@ -271,8 +303,33 @@ fn build_monthly_year(cursor: PeriodCursor) -> CalendarSpec {
     }
 }
 
-fn ev(title: &str, subtitle: &str, start: f64, end: f64, tone: EventTone) -> CalendarEvent {
-    CalendarEvent {
+fn day_event(
+    id: u64,
+    title: &str,
+    category: &str,
+    day: &glib::DateTime,
+    start_hm: (i32, i32),
+    end_hm: (i32, i32),
+    priority: u8,
+) -> CalendarEvent {
+    CalendarEvent::new(
+        id,
+        title,
+        category,
+        at_hm(day, start_hm.0, start_hm.1),
+        at_hm(day, end_hm.0, end_hm.1),
+        priority,
+    )
+    .expect("valid demo calendar event")
+}
+
+fn at_hm(day: &glib::DateTime, hour: i32, minute: i32) -> glib::DateTime {
+    glib::DateTime::from_local(day.year(), day.month(), day.day_of_month(), hour, minute, 0.0)
+        .unwrap_or_else(|_| day.clone())
+}
+
+fn block(title: &str, subtitle: &str, start: f64, end: f64, tone: EventTone) -> CalendarBlock {
+    CalendarBlock {
         title: title.into(),
         subtitle: subtitle.into(),
         start,

@@ -98,7 +98,7 @@ impl ProposalQueue {
                 let removed = {
                     let mut list = queue.items.borrow_mut();
                     list.iter()
-                        .position(|p| p.id == id)
+                        .position(|p| p.id() == id)
                         .map(|idx| list.remove(idx))
                 };
                 if let Some(proposal) = removed {

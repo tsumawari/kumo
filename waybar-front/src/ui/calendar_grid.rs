@@ -206,7 +206,7 @@ fn draw_calendar(cr: &cairo::Context, width: f64, height: f64, spec: &CalendarSp
         }
 
         // Event bars positioned proportionally across [start, end]
-        for ev in &col.events {
+        for ev in &col.blocks {
             let start = ev.start.clamp(0.0, spec.units_per_column as f64);
             let end = ev.end.clamp(start + 0.15, spec.units_per_column as f64);
             let pad_x = if compact { 3.0 } else { 6.0 };

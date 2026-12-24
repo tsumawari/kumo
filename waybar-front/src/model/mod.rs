@@ -3,6 +3,13 @@
 //! Kept free of GTK widgets so the next iteration can swap `demo_data` for the
 //! Go backend API without rewriting UI components.
 
+pub mod calendar_event;
+pub mod rating;
+pub mod task;
+
+pub use calendar_event::CalendarEvent;
+pub use task::Task;
+
 use gtk::glib;
 
 /// Top-level pages switchable from the shared top bar.
@@ -64,13 +71,49 @@ impl ProposalKind {
     }
 }
 
-/// A pending task or calendar event proposed by Kumo for Add / Cancel review.
+/// A pending `Task` or `CalendarEvent` proposed by Kumo for Add / Cancel review.
 #[derive(Clone, Debug)]
-pub struct Proposal {
-    pub id: u64,
-    pub kind: ProposalKind,
-    pub title: String,
-    pub meta: String,
+pub enum Proposal {
+    Task(Task),
+    Event(CalendarEvent),
+}
+
+impl Proposal {
+    pub fn id(&self) -> u64 {
+        match self {
+            Self::Task(t) => t.id,
+            Self::Event(e) => e.id,
+        }
+    }
+
+    pub fn kind(&self) -> ProposalKind {
+        match self {
+            Self::Task(_) => ProposalKind::Task,
+            Self::Event(_) => ProposalKind::Event,
+        }
+    }
+
+    pub fn title(&self) -> &str {
+        match self {
+            Self::Task(t) => &t.title,
+            Self::Event(e) => &e.title,
+        }
+    }
+
+    #[allow(dead_code)]
+    pub fn category(&self) -> &str {
+        match self {
+            Self::Task(t) => &t.category,
+            Self::Event(e) => &e.category,
+        }
+    }
+
+    pub fn meta(&self) -> String {
+        match self {
+            Self::Task(t) => t.summary_meta(),
+            Self::Event(e) => e.summary_meta(),
+        }
+    }
 }
 
 /// Calendar granularity selector on the Schedule page.
@@ -113,14 +156,12 @@ impl EventTone {
     }
 }
 
-/// A single vertical event bar positioned inside a calendar column.
-///
-/// `start` and `end` are expressed in units of the view's sub-time slice:
+/// Visual projection of a `CalendarEvent` onto a column's sub-time unit axis:
 /// - `Daily`: hours in `[0.0, 24.0]`
 /// - `Weekly`: days in `[0.0, 7.0]` (0 = Mon .. 7 = end of Sun)
 /// - `Monthly`: weeks in `[0.0, 4.0]` (0 = W1 .. 4 = end of W4)
 #[derive(Clone, Debug)]
-pub struct CalendarEvent {
+pub struct CalendarBlock {
     pub title: String,
     pub subtitle: String,
     pub start: f64,
@@ -134,7 +175,7 @@ pub struct CalendarColumn {
     pub header: String,
     pub subheader: String,
     pub is_current: bool,
-    pub events: Vec<CalendarEvent>,
+    pub blocks: Vec<CalendarBlock>,
 }
 
 /// Complete, view-agnostic specification rendered by `CalendarGrid`.

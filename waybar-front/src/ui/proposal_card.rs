@@ -28,12 +28,13 @@ impl ProposalCard {
         let header = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         header.set_valign(gtk::Align::Center);
 
-        let badge = gtk::Label::new(Some(proposal.kind.label()));
+        let kind = proposal.kind();
+        let badge = gtk::Label::new(Some(kind.label()));
         badge.add_css_class("proposal-badge");
-        badge.add_css_class(proposal.kind.css_class());
+        badge.add_css_class(kind.css_class());
 
         let title = gtk::Label::builder()
-            .label(&proposal.title)
+            .label(proposal.title())
             .xalign(0.0)
             .hexpand(true)
             .max_width_chars(20)
@@ -44,8 +45,9 @@ impl ProposalCard {
         header.append(&badge);
         header.append(&title);
 
+        let meta_text = proposal.meta();
         let meta = gtk::Label::builder()
-            .label(&proposal.meta)
+            .label(&meta_text)
             .xalign(0.0)
             .max_width_chars(28)
             .ellipsize(pango::EllipsizeMode::End)
@@ -67,7 +69,7 @@ impl ProposalCard {
         cancel_btn.add_css_class("proposal-btn-cancel");
         cancel_btn.set_cursor_from_name(Some("pointer"));
 
-        let id = proposal.id;
+        let id = proposal.id();
         let on_action = std::rc::Rc::new(on_action);
         {
             let cb = on_action.clone();
