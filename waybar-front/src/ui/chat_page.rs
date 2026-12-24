@@ -1,7 +1,9 @@
 //! Chat page (2/3 left chat history + multiline input, 1/3 right logo + queue).
 //!
-//! Accepting a queued `Proposal` persists the Task or CalendarEvent to the Go
-//! backend asynchronously via `ApiClient` and triggers a schedule refresh.
+//! Pending queue cards link directly to the Go backend API:
+//! - `Add` on a Task  -> `ApiClient::add_task` (`POST /api/users/{id}/tasks`)
+//! - `Add` on an Event -> `ApiClient::add_event` (`POST /api/users/{id}/events`)
+//! - `Cancel` -> dismisses the card locally
 
 use gtk::prelude::*;
 use gtk::{gdk, gio, glib, pango};
@@ -133,73 +135,88 @@ impl ChatPage {
 
         let on_data_changed: Rc<dyn Fn()> = Rc::new(on_data_changed);
         let messages_for_queue = messages_box.clone();
-        let queue = ProposalQueue::new(demo_data::initial_proposals(), move |proposal, action| {
-            match action {
-                ProposalAction::Reject => {
-                    append_bubble(
-                        &messages_for_queue,
-                        &ChatMessage {
-                            sender: Sender::Kumo,
-                            body: format!(
-                                "Canceled {} \"{}\".",
-                                proposal.kind().label().to_lowercase(),
-                                proposal.title()
-                            ),
-                            timestamp: current_hhmm(),
-                        },
-                    );
-                }
-                ProposalAction::Accept => {
-                    let api = api.clone();
-                    let user_cell = active_user_id.clone();
-                    let cached_uid = user_cell.get();
-                    let messages = messages_for_queue.clone();
-                    let on_changed = on_data_changed.clone();
-
-                    glib::spawn_future_local(async move {
-                        let outcome = gio::spawn_blocking(move || {
-                            let uid = match cached_uid {
-                                Some(id) => id,
-                                None => api.ensure_default_user()?.id,
-                            };
-                            let reply = match &proposal {
-                                Proposal::Task(task) => {
-                                    let saved = api.add_task(uid, &CreateTaskRequest::from(task))?;
-                                    format!("Added task \"{}\" (#{}).", saved.title, saved.id)
-                                }
-                                Proposal::Event(ev) => {
-                                    let saved = api.add_event(uid, &CreateEventRequest::from(ev))?;
-                                    format!(
-                                        "Added event \"{}\" to your schedule (#{}).",
-                                        saved.title, saved.id
-                                    )
-                                }
-                            };
-                            Ok::<(u64, String), crate::api::ApiError>((uid, reply))
-                        })
-                        .await;
-
-                        let body = match outcome {
-                            Ok(Ok((uid, text))) => {
-                                user_cell.set(Some(uid));
-                                on_changed();
-                                text
-                            }
-                            Ok(Err(err)) => format!("Could not save to backend: {err}"),
-                            Err(_) => "Could not save to backend (worker error).".into(),
-                        };
+        let queue = ProposalQueue::new(
+            demo_data::initial_proposals(),
+            move |queue, proposal, action| {
+                let proposal_id = proposal.id();
+                match action {
+                    ProposalAction::Reject => {
+                        queue.remove(proposal_id);
                         append_bubble(
-                            &messages,
+                            &messages_for_queue,
                             &ChatMessage {
                                 sender: Sender::Kumo,
-                                body,
+                                body: format!(
+                                    "Canceled {} \"{}\".",
+                                    proposal.kind().label().to_lowercase(),
+                                    proposal.title()
+                                ),
                                 timestamp: current_hhmm(),
                             },
                         );
-                    });
+                    }
+                    ProposalAction::Accept => {
+                        queue.set_busy(proposal_id, true);
+                        let api = api.clone();
+                        let user_cell = active_user_id.clone();
+                        let cached_uid = user_cell.get();
+                        let messages = messages_for_queue.clone();
+                        let on_changed = on_data_changed.clone();
+
+                        glib::spawn_future_local(async move {
+                            let outcome = gio::spawn_blocking(move || {
+                                let uid = match cached_uid {
+                                    Some(id) => id,
+                                    None => api.ensure_default_user()?.id,
+                                };
+                                let reply = match &proposal {
+                                    Proposal::Task(task) => {
+                                        let saved =
+                                            api.add_task(uid, &CreateTaskRequest::from(task))?;
+                                        format!("Added task \"{}\" (#{}).", saved.title, saved.id)
+                                    }
+                                    Proposal::Event(ev) => {
+                                        let saved =
+                                            api.add_event(uid, &CreateEventRequest::from(ev))?;
+                                        format!(
+                                            "Added event \"{}\" to your schedule (#{}).",
+                                            saved.title, saved.id
+                                        )
+                                    }
+                                };
+                                Ok::<(u64, String), crate::api::ApiError>((uid, reply))
+                            })
+                            .await;
+
+                            let body = match outcome {
+                                Ok(Ok((uid, text))) => {
+                                    user_cell.set(Some(uid));
+                                    queue.remove(proposal_id);
+                                    on_changed();
+                                    text
+                                }
+                                Ok(Err(err)) => {
+                                    queue.set_busy(proposal_id, false);
+                                    format!("Could not save to backend: {err}")
+                                }
+                                Err(_) => {
+                                    queue.set_busy(proposal_id, false);
+                                    "Could not save to backend (worker error).".into()
+                                }
+                            };
+                            append_bubble(
+                                &messages,
+                                &ChatMessage {
+                                    sender: Sender::Kumo,
+                                    body,
+                                    timestamp: current_hhmm(),
+                                },
+                            );
+                        });
+                    }
                 }
-            }
-        });
+            },
+        );
         right_col.append(queue.widget());
 
         root.attach(&left_col, 0, 0, 2, 1);

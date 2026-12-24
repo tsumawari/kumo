@@ -1,24 +1,32 @@
 //! Scrollable queue of pending task/schedule proposals under the Kumo logo.
+//!
+//! Supports marking an item busy while an async backend API call is in flight,
+//! removing it once persisted (or canceled), and re-enabling it on failure.
 
 use gtk::prelude::*;
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::rc::Rc;
 
 use crate::model::Proposal;
 use crate::ui::proposal_card::{ProposalAction, ProposalCard};
+
+type DecisionCb = Rc<dyn Fn(Rc<ProposalQueue>, Proposal, ProposalAction)>;
 
 pub struct ProposalQueue {
     root: gtk::Box,
     list: gtk::Box,
     count_label: gtk::Label,
     empty_label: gtk::Label,
-    items: Rc<RefCell<Vec<Proposal>>>,
+    items: RefCell<Vec<Proposal>>,
+    busy_ids: RefCell<HashSet<u64>>,
+    on_decision: DecisionCb,
 }
 
 impl ProposalQueue {
     pub fn new<F>(initial: Vec<Proposal>, on_decision: F) -> Rc<Self>
     where
-        F: Fn(Proposal, ProposalAction) + 'static,
+        F: Fn(Rc<ProposalQueue>, Proposal, ProposalAction) + 'static,
     {
         let root = gtk::Box::new(gtk::Orientation::Vertical, 8);
         root.add_css_class("proposal-queue");
@@ -66,11 +74,12 @@ impl ProposalQueue {
             list,
             count_label,
             empty_label,
-            items: Rc::new(RefCell::new(initial)),
+            items: RefCell::new(initial),
+            busy_ids: RefCell::new(HashSet::new()),
+            on_decision: Rc::new(on_decision),
         });
 
-        let on_decision: Rc<dyn Fn(Proposal, ProposalAction)> = Rc::new(on_decision);
-        queue.render(on_decision);
+        queue.render();
         queue
     }
 
@@ -78,12 +87,33 @@ impl ProposalQueue {
         &self.root
     }
 
-    fn render(self: &Rc<Self>, on_decision: Rc<dyn Fn(Proposal, ProposalAction)>) {
+    /// Marks an item as in-flight (or clears its busy state on error) and redraws.
+    pub fn set_busy(self: &Rc<Self>, id: u64, busy: bool) {
+        {
+            let mut set = self.busy_ids.borrow_mut();
+            if busy {
+                set.insert(id);
+            } else {
+                set.remove(&id);
+            }
+        }
+        self.render();
+    }
+
+    /// Removes a proposal from the queue (after successful API save or cancellation).
+    pub fn remove(self: &Rc<Self>, id: u64) {
+        self.busy_ids.borrow_mut().remove(&id);
+        self.items.borrow_mut().retain(|p| p.id() != id);
+        self.render();
+    }
+
+    fn render(self: &Rc<Self>) {
         while let Some(child) = self.list.first_child() {
             self.list.remove(&child);
         }
 
         let items = self.items.borrow().clone();
+        let busy_ids = self.busy_ids.borrow().clone();
         self.count_label.set_label(&items.len().to_string());
 
         if items.is_empty() {
@@ -93,18 +123,10 @@ impl ProposalQueue {
 
         for item in &items {
             let queue = self.clone();
-            let cb = on_decision.clone();
-            let card = ProposalCard::new(item, move |id, action| {
-                let removed = {
-                    let mut list = queue.items.borrow_mut();
-                    list.iter()
-                        .position(|p| p.id() == id)
-                        .map(|idx| list.remove(idx))
-                };
-                if let Some(proposal) = removed {
-                    cb(proposal, action);
-                    queue.render(cb.clone());
-                }
+            let proposal = item.clone();
+            let is_busy = busy_ids.contains(&item.id());
+            let card = ProposalCard::new(item, is_busy, move |_id, action| {
+                (queue.on_decision)(queue.clone(), proposal.clone(), action);
             });
             self.list.append(card.widget());
         }

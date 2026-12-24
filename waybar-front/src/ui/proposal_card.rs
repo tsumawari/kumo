@@ -1,8 +1,8 @@
 //! Reusable card representing a queued task or calendar event awaiting user
 //! approval (Add = white button & white text, Cancel = black button).
 
-use gtk::prelude::*;
 use gtk::pango;
+use gtk::prelude::*;
 
 use crate::model::Proposal;
 
@@ -17,7 +17,7 @@ pub struct ProposalCard {
 }
 
 impl ProposalCard {
-    pub fn new<F>(proposal: &Proposal, on_action: F) -> Self
+    pub fn new<F>(proposal: &Proposal, busy: bool, on_action: F) -> Self
     where
         F: Fn(u64, ProposalAction) + 'static,
     {
@@ -59,14 +59,16 @@ impl ProposalCard {
         actions.add_css_class("proposal-actions");
         actions.set_homogeneous(true);
 
-        let add_btn = gtk::Button::with_label("Add");
+        let add_btn = gtk::Button::with_label(if busy { "Adding…" } else { "Add" });
         add_btn.add_css_class("proposal-btn");
         add_btn.add_css_class("proposal-btn-add");
+        add_btn.set_sensitive(!busy);
         add_btn.set_cursor_from_name(Some("pointer"));
 
         let cancel_btn = gtk::Button::with_label("Cancel");
         cancel_btn.add_css_class("proposal-btn");
         cancel_btn.add_css_class("proposal-btn-cancel");
+        cancel_btn.set_sensitive(!busy);
         cancel_btn.set_cursor_from_name(Some("pointer"));
 
         let id = proposal.id();

@@ -2,13 +2,13 @@
 //! - Layer-shell overlay anchored under the Waybar date pill
 //! - Single shared `TopBar` (`Chat | Schedule` + Settings toggle)
 //! - `gtk::Stack` switching cleanly between `ChatPage` and `SchedulePage`
-//! - Background sync with the Go backend via `ApiClient`
+//! - Single DRY `refresh_from_backend` sync updating both Chat status and Schedule view
 
 use gtk::prelude::*;
 use gtk::{gdk, gio, glib};
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
-use std::cell::Cell;
-use std::rc::Rc;
+use std::cell::{Cell, RefCell};
+use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
 
 use crate::api::ApiClient;
@@ -65,38 +65,21 @@ impl AppWindow {
         let active_user_id = Rc::new(Cell::new(None));
         let schedule_page = SchedulePage::new();
 
-        let sync_from_backend: Rc<dyn Fn()> = {
-            let api = api.clone();
-            let user_cell = active_user_id.clone();
-            let schedule_page = schedule_page.clone();
-            // Chat status label is updated after ChatPage construction via a weak hook;
-            // keep this sync focused on refreshing SchedulePage when proposals are saved.
+        // Late-bound Weak<AppWindow> slot so ChatPage and TopBar reuse the
+        // exact same `refresh_from_backend` sync path (DRY).
+        let self_weak: Rc<RefCell<Weak<Self>>> = Rc::new(RefCell::new(Weak::new()));
+        let trigger_refresh = {
+            let self_weak = self_weak.clone();
             Rc::new(move || {
-                let api = api.clone();
-                let user_cell = user_cell.clone();
-                let cached_uid = user_cell.get();
-                let schedule_page = schedule_page.clone();
-                glib::spawn_future_local(async move {
-                    let result = gio::spawn_blocking(move || {
-                        let uid = match cached_uid {
-                            Some(id) => id,
-                            None => api.ensure_default_user()?.id,
-                        };
-                        let events = api.get_user_events(uid)?;
-                        Ok::<(u64, Vec<_>), crate::api::ApiError>((uid, events))
-                    })
-                    .await;
-                    if let Ok(Ok((uid, events))) = result {
-                        user_cell.set(Some(uid));
-                        schedule_page.set_events(events);
-                    }
-                });
+                if let Some(win) = self_weak.borrow().upgrade() {
+                    win.refresh_from_backend();
+                }
             })
         };
 
         let chat_page = ChatPage::new(api.clone(), active_user_id.clone(), {
-            let sync = sync_from_backend.clone();
-            move || sync()
+            let trigger = trigger_refresh.clone();
+            move || trigger()
         });
 
         stack.add_named(chat_page.widget(), Some(Page::Chat.stack_name()));
@@ -106,11 +89,11 @@ impl AppWindow {
         // One shared TopBar instance used for both Chat and Schedule pages
         let top_bar = {
             let stack = stack.clone();
-            let sync = sync_from_backend.clone();
+            let trigger = trigger_refresh.clone();
             TopBar::new(Page::Chat, move |page| {
                 stack.set_visible_child_name(page.stack_name());
                 if page == Page::Schedule {
-                    sync();
+                    trigger();
                 }
             })
         };
@@ -136,6 +119,7 @@ impl AppWindow {
             _top_bar: top_bar,
             hidden_at: Cell::new(None),
         });
+        *self_weak.borrow_mut() = Rc::downgrade(&app_window);
 
         // Escape hides the popup
         {
@@ -190,7 +174,7 @@ impl AppWindow {
     }
 
     /// Fetches the active user, tasks, and events from the Go backend without blocking GTK.
-    fn refresh_from_backend(self: &Rc<Self>) {
+    pub fn refresh_from_backend(self: &Rc<Self>) {
         let api = self.api.clone();
         let cached_uid = self.active_user_id.get();
         let win = self.clone();
