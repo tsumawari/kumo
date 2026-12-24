@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/tsumawari/kumo/backend/internal/model"
+	"github.com/tsumawari/kumo/backend/internal/tasklist"
 )
 
 // Store defines the persistence operations consumed by the HTTP API handlers.
@@ -29,8 +30,16 @@ type Store interface {
 
 // NewRouter registers all Kumo REST endpoints on a standard http.ServeMux.
 func NewRouter(s Store) http.Handler {
+	return NewRouterWithTaskLists(s, tasklist.NewManager(s, nil))
+}
+
+// NewRouterWithTaskLists registers all REST endpoints using an explicit tasklist.Manager.
+func NewRouterWithTaskLists(s Store, lists *tasklist.Manager) http.Handler {
+	if lists == nil {
+		lists = tasklist.NewManager(s, nil)
+	}
 	mux := http.NewServeMux()
-	h := &api{store: s}
+	h := &api{store: s, lists: lists}
 
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
@@ -49,6 +58,11 @@ func NewRouter(s Store) http.Handler {
 	mux.HandleFunc("PATCH /api/users/{userID}/tasks/{taskID}", h.updateTask)
 	mux.HandleFunc("DELETE /api/users/{userID}/tasks/{taskID}", h.deleteTask)
 
+	// User routed task lists (work list & slack list)
+	mux.HandleFunc("GET /api/users/{userID}/task-lists", h.getTaskLists)
+	mux.HandleFunc("GET /api/users/{userID}/task-lists/work", h.getWorkList)
+	mux.HandleFunc("GET /api/users/{userID}/task-lists/slack", h.getSlackList)
+
 	// User calendar events
 	mux.HandleFunc("GET /api/users/{userID}/events", h.getUserEvents)
 	mux.HandleFunc("POST /api/users/{userID}/events", h.addEvent)
@@ -61,4 +75,5 @@ func NewRouter(s Store) http.Handler {
 
 type api struct {
 	store Store
+	lists *tasklist.Manager
 }

@@ -50,5 +50,6 @@ func (a *api) deleteUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
+	a.lists.Invalidate(userID)
 	w.WriteHeader(http.StatusNoContent)
 }

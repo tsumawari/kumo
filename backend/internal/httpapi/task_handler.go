@@ -50,6 +50,7 @@ func (a *api) addTask(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
+	a.syncTaskLists(r.Context(), userID)
 	writeJSON(w, http.StatusCreated, task)
 }
 
@@ -71,6 +72,7 @@ func (a *api) updateTask(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
+	a.syncTaskLists(r.Context(), userID)
 	writeJSON(w, http.StatusOK, task)
 }
 
@@ -87,5 +89,6 @@ func (a *api) deleteTask(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
+	a.syncTaskLists(r.Context(), userID)
 	w.WriteHeader(http.StatusNoContent)
 }

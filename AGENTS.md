@@ -76,8 +76,11 @@ Kumo is a Waybar-integrated AI task & calendar assistant composed of:
 | `internal/store/user_store.go` | `CreateUser`, `GetUser`, `ListUsers`, `DeleteUser`. |
 | `internal/store/task_store.go` | `GetUserTasks`, `GetTask`, `AddTask`, `DeleteTask`, `UpdateTask` + single-attribute DRY wrappers (`UpdateTaskTitle`, `UpdateTaskCategory`, `UpdateTaskDeadline`, `UpdateTaskEnjoyment`, `UpdateTaskPriority`, `UpdateTaskWorkTime`, `UpdateTaskFinished`). |
 | `internal/store/event_store.go` | `GetUserEvents`, `GetEvent`, `AddEvent`, `DeleteEvent`, `UpdateEvent` + single-attribute DRY wrappers (`UpdateEventTitle`, `UpdateEventCategory`, `UpdateEventStart`, `UpdateEventEnd`, `UpdateEventPriority`). |
-| `internal/httpapi/respond.go` & `router.go` | Shared DRY JSON/error/path-ID helpers, `Store` interface, and stdlib `http.ServeMux` REST router (`/health`, `/api/users/...`). |
-| `internal/httpapi/{user,task,event}_handler.go` | REST handlers for users, per-user tasks, and per-user calendar events. |
+| `internal/tasklist/constants.go` | Gate & priority constants (`ImportanceWeight`, `TimeOfWorkWeight`, `DeadlineWeight`, `ThreshWork`, `ImportanceExponent`, `PressureComponent`, `DeadlineBuffer`, `EnjoymentWeight`, `SlackDeadlineWeight`, `DeadlineCap`) and `GateWeights` / `PriorityWeights`. |
+| `internal/tasklist/router.go` | `Router`, `GateScore`, `WorkPriorityScore`, `SlackPriorityScore`, `Classify`, `Route`, `ScoredTask`, `TaskLists`, and optional `PriorityFunc` overrides splitting unfinished tasks into sorted `work_list` and `slack_list`. |
+| `internal/tasklist/manager.go` | Thread-safe per-user `Manager` (`Refresh`, `Get`, `Invalidate`) keeping each user's work & slack lists synchronized whenever tasks change. |
+| `internal/httpapi/respond.go` & `router.go` | Shared DRY JSON/error/path-ID helpers, `Store` interface, and stdlib `http.ServeMux` REST router (`/health`, `/api/users/...`, `/api/users/{userID}/task-lists/{work,slack}`). |
+| `internal/httpapi/{user,task,task_list,event}_handler.go` | REST handlers for users, per-user tasks (auto-refreshing work/slack lists on add/update/delete), routed task lists, and per-user calendar events. |
 
 ---
 

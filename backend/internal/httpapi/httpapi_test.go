@@ -11,6 +11,7 @@ import (
 
 	"github.com/tsumawari/kumo/backend/internal/model"
 	"github.com/tsumawari/kumo/backend/internal/store"
+	"github.com/tsumawari/kumo/backend/internal/tasklist"
 )
 
 type memStore struct {
@@ -274,5 +275,96 @@ func TestUserTasksAndEventsFlow(t *testing.T) {
 	rec = doReq(t, router, http.MethodDelete, "/api/users/1/tasks/2", nil)
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("delete task status=%d", rec.Code)
+	}
+}
+
+func TestTaskListsAutoSortOnTaskMutations(t *testing.T) {
+	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+	ms := newMemStore()
+	r := tasklist.NewRouter()
+	r.Now = func() time.Time { return now }
+	router := NewRouterWithTaskLists(ms, tasklist.NewManager(ms, r))
+
+	// Create user (ID 1)
+	rec := doReq(t, router, http.MethodPost, "/api/users", map[string]any{
+		"name":  "Fabio",
+		"email": "fabio@kumo.dev",
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create user status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	// Add urgent task (ID 2) -> work list
+	rec = doReq(t, router, http.MethodPost, "/api/users/1/tasks", map[string]any{
+		"title":             "Urgent deliverable",
+		"category":          "Work",
+		"deadline":          now.Add(4 * time.Hour).Format(time.RFC3339),
+		"enjoyment":         4,
+		"priority":          9,
+		"work_time_seconds": 7200,
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("add work task status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	// Add distant low-priority task (ID 3) -> slack list
+	rec = doReq(t, router, http.MethodPost, "/api/users/1/tasks", map[string]any{
+		"title":             "Read articles",
+		"category":          "Personal",
+		"deadline":          now.Add(120 * time.Hour).Format(time.RFC3339),
+		"enjoyment":         9,
+		"priority":          2,
+		"work_time_seconds": 1800,
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("add slack task status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	// Verify combined endpoint
+	rec = doReq(t, router, http.MethodGet, "/api/users/1/task-lists", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("get task-lists status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var lists tasklist.TaskLists
+	if err := json.Unmarshal(rec.Body.Bytes(), &lists); err != nil {
+		t.Fatalf("decode task-lists: %v", err)
+	}
+	if len(lists.WorkList) != 1 || lists.WorkList[0].Task.Title != "Urgent deliverable" {
+		t.Fatalf("unexpected work_list: %+v", lists.WorkList)
+	}
+	if len(lists.SlackList) != 1 || lists.SlackList[0].Task.Title != "Read articles" {
+		t.Fatalf("unexpected slack_list: %+v", lists.SlackList)
+	}
+
+	// Verify individual work & slack endpoints
+	rec = doReq(t, router, http.MethodGet, "/api/users/1/task-lists/work", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("get work list status=%d", rec.Code)
+	}
+	var work []tasklist.ScoredTask
+	_ = json.Unmarshal(rec.Body.Bytes(), &work)
+	if len(work) != 1 || work[0].List != tasklist.ListWork {
+		t.Fatalf("unexpected /work response: %+v", work)
+	}
+
+	rec = doReq(t, router, http.MethodGet, "/api/users/1/task-lists/slack", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("get slack list status=%d", rec.Code)
+	}
+	var slack []tasklist.ScoredTask
+	_ = json.Unmarshal(rec.Body.Bytes(), &slack)
+	if len(slack) != 1 || slack[0].List != tasklist.ListSlack {
+		t.Fatalf("unexpected /slack response: %+v", slack)
+	}
+
+	// Deleting task 2 must immediately re-sort so work_list becomes empty
+	rec = doReq(t, router, http.MethodDelete, "/api/users/1/tasks/2", nil)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("delete task status=%d", rec.Code)
+	}
+	rec = doReq(t, router, http.MethodGet, "/api/users/1/task-lists", nil)
+	_ = json.Unmarshal(rec.Body.Bytes(), &lists)
+	if len(lists.WorkList) != 0 || len(lists.SlackList) != 1 {
+		t.Fatalf("expected work_list=0 slack_list=1 after delete, got work=%d slack=%d", len(lists.WorkList), len(lists.SlackList))
 	}
 }
