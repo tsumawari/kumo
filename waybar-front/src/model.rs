@@ -1,0 +1,181 @@
+//! Domain models shared across Kumo's UI components.
+//!
+//! Kept free of GTK widgets so the next iteration can swap `demo_data` for the
+//! Go backend API without rewriting UI components.
+
+use gtk::glib;
+
+/// Top-level pages switchable from the shared top bar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Page {
+    Chat,
+    Schedule,
+}
+
+impl Page {
+    pub const ALL: &'static [(Self, &'static str)] = &[
+        (Self::Chat, "Chat"),
+        (Self::Schedule, "Schedule"),
+    ];
+
+    pub fn stack_name(self) -> &'static str {
+        match self {
+            Self::Chat => "chat",
+            Self::Schedule => "schedule",
+        }
+    }
+}
+
+/// Author of a chat message.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sender {
+    User,
+    Kumo,
+}
+
+/// A single message in the chat history.
+#[derive(Clone, Debug)]
+pub struct ChatMessage {
+    pub sender: Sender,
+    pub body: String,
+    pub timestamp: String,
+}
+
+/// Category of an item waiting for user approval in the right-hand queue.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProposalKind {
+    Task,
+    Event,
+}
+
+impl ProposalKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Task => "Task",
+            Self::Event => "Schedule",
+        }
+    }
+
+    pub fn css_class(self) -> &'static str {
+        match self {
+            Self::Task => "kind-task",
+            Self::Event => "kind-event",
+        }
+    }
+}
+
+/// A pending task or calendar event proposed by Kumo for Add / Cancel review.
+#[derive(Clone, Debug)]
+pub struct Proposal {
+    pub id: u64,
+    pub kind: ProposalKind,
+    pub title: String,
+    pub meta: String,
+}
+
+/// Calendar granularity selector on the Schedule page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScheduleView {
+    /// 1 week shown as 7 day columns, subdivided vertically into 24 hours.
+    Daily,
+    /// 1 month shown as 4 week columns, subdivided vertically into 7 days.
+    Weekly,
+    /// 1 year shown as 12 month columns, subdivided vertically into 4 weeks.
+    Monthly,
+}
+
+impl ScheduleView {
+    pub const ALL: &'static [(Self, &'static str)] = &[
+        (Self::Daily, "Daily"),
+        (Self::Weekly, "Weekly"),
+        (Self::Monthly, "Monthly"),
+    ];
+}
+
+/// Accent palette for calendar blocks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EventTone {
+    Sky,
+    Deep,
+    Mint,
+    Warm,
+}
+
+impl EventTone {
+    /// Fill `(r, g, b, a)` and accent stripe `(r, g, b)` for Cairo rendering.
+    pub fn rgba(self) -> ((f64, f64, f64, f64), (f64, f64, f64)) {
+        match self {
+            Self::Sky => ((0.29, 0.64, 0.87, 0.90), (0.12, 0.43, 0.69)),
+            Self::Deep => ((0.18, 0.45, 0.74, 0.92), (0.09, 0.25, 0.48)),
+            Self::Mint => ((0.24, 0.67, 0.62, 0.88), (0.12, 0.47, 0.43)),
+            Self::Warm => ((0.91, 0.63, 0.28, 0.90), (0.74, 0.44, 0.13)),
+        }
+    }
+}
+
+/// A single vertical event bar positioned inside a calendar column.
+///
+/// `start` and `end` are expressed in units of the view's sub-time slice:
+/// - `Daily`: hours in `[0.0, 24.0]`
+/// - `Weekly`: days in `[0.0, 7.0]` (0 = Mon .. 7 = end of Sun)
+/// - `Monthly`: weeks in `[0.0, 4.0]` (0 = W1 .. 4 = end of W4)
+#[derive(Clone, Debug)]
+pub struct CalendarEvent {
+    pub title: String,
+    pub subtitle: String,
+    pub start: f64,
+    pub end: f64,
+    pub tone: EventTone,
+}
+
+/// One vertical column in the calendar grid (a Day, a Week, or a Month).
+#[derive(Clone, Debug)]
+pub struct CalendarColumn {
+    pub header: String,
+    pub subheader: String,
+    pub is_current: bool,
+    pub events: Vec<CalendarEvent>,
+}
+
+/// Complete, view-agnostic specification rendered by `CalendarGrid`.
+#[derive(Clone, Debug)]
+pub struct CalendarSpec {
+    pub period_label: String,
+    pub unit_labels: Vec<String>,
+    pub units_per_column: usize,
+    pub row_height: f64,
+    pub initial_scroll_unit: f64,
+    /// Optional marker line (e.g., current time in Daily view) in sub-unit coordinates.
+    pub now_marker: Option<(usize, f64)>,
+    pub columns: Vec<CalendarColumn>,
+}
+
+/// Navigation cursor tracking the currently displayed week / month / year.
+#[derive(Clone, Copy, Debug)]
+pub struct PeriodCursor {
+    pub offset: i32,
+}
+
+impl PeriodCursor {
+    pub fn current() -> Self {
+        Self { offset: 0 }
+    }
+
+    pub fn step(&mut self, delta: i32) {
+        self.offset += delta;
+    }
+
+    pub fn reset(&mut self) {
+        self.offset = 0;
+    }
+
+    /// Anchor `DateTime` for the active view given the user's step offset.
+    pub fn anchor(self, view: ScheduleView) -> glib::DateTime {
+        let now = glib::DateTime::now_local().expect("local time available");
+        match view {
+            ScheduleView::Daily => now.add_days(self.offset * 7).unwrap_or(now),
+            ScheduleView::Weekly => now.add_months(self.offset).unwrap_or(now),
+            ScheduleView::Monthly => now.add_years(self.offset).unwrap_or(now),
+        }
+    }
+}

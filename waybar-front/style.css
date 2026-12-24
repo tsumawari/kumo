@@ -1,0 +1,420 @@
+/* Kumo Waybar frontend — sky-blue & cloud-white theme matching Waybar.
+ * Hot-reloaded from disk every time the popup opens. */
+
+@define-color k-sky-top   #97C9ED;
+@define-color k-sky-mid   #A3CAEB;
+@define-color k-sky-bot   #B5D7F2;
+@define-color k-deep      #2C82C4;
+@define-color k-sky       #4AA3DD;
+@define-color k-ink       #15304A;
+@define-color k-cloud     #FFFFFF;
+@define-color k-black     #111418;
+
+window.kumo {
+  background: transparent;
+}
+
+window.kumo * {
+  font-family: "SN Pro", "JetBrainsMono Nerd Font Propo", sans-serif;
+  font-weight: 500;
+  font-feature-settings: "tnum";
+}
+
+/* ── Main floating card (frosted pastel glass; GTK 4.24 backdrop blur) ──── */
+.kumo-card {
+  padding: 18px 20px 20px 20px;
+  background-color: rgba(163, 202, 235, 0.50);
+  backdrop-filter: blur(20px);
+  border: 1.5px solid rgba(255, 255, 255, 0.72);
+  border-radius: 26px;
+  color: @k-cloud;
+}
+
+/* ── Shared top bar ─────────────────────────────────────────────────────── */
+.top-bar {
+  padding-bottom: 4px;
+}
+
+/* ── Reusable SegmentedToggle (Chat|Schedule and Daily|Weekly|Monthly) ──── */
+.segmented-toggle {
+  padding: 3px;
+  border-radius: 999px;
+  background-color: alpha(@k-cloud, 0.24);
+  border: 1.5px solid alpha(@k-cloud, 0.78);
+}
+
+.segmented-sep {
+  min-width: 1px;
+  margin: 6px 2px;
+  background-color: alpha(@k-cloud, 0.45);
+}
+
+.segmented-btn {
+  min-height: 30px;
+  padding: 4px 18px;
+  border-radius: 999px;
+  border: none;
+  box-shadow: none;
+  background: transparent;
+  color: @k-cloud;
+  font-size: 14px;
+  font-weight: 600;
+  text-shadow: 0 1px 2px alpha(@k-ink, 0.42);
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.segmented-btn:hover:not(.active) {
+  background-color: alpha(@k-cloud, 0.22);
+}
+
+.segmented-btn.active {
+  background-color: @k-cloud;
+  color: @k-deep;
+  text-shadow: none;
+  box-shadow: 0 1px 4px alpha(@k-ink, 0.22);
+}
+
+.view-toggle .segmented-btn {
+  padding: 4px 22px;
+}
+
+/* Settings button (top right placeholder) */
+.settings-btn > button {
+  min-width: 38px;
+  min-height: 38px;
+  padding: 0;
+  border-radius: 12px;
+  border: 1.5px solid alpha(@k-cloud, 0.78);
+  background-color: alpha(@k-cloud, 0.24);
+  color: @k-cloud;
+  box-shadow: none;
+  transition: background-color 150ms ease;
+}
+
+.settings-btn > button:hover,
+.settings-btn > button:checked {
+  background-color: alpha(@k-cloud, 0.42);
+}
+
+popover.settings-popover > contents {
+  padding: 12px 14px;
+  border-radius: 16px;
+  background-color: rgba(255, 255, 255, 0.96);
+  border: 1px solid alpha(@k-deep, 0.25);
+  color: @k-ink;
+}
+
+.settings-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: @k-ink;
+}
+
+.settings-note {
+  font-size: 12.5px;
+  color: alpha(@k-ink, 0.72);
+}
+
+/* ── Custom scrollbars ──────────────────────────────────────────────────── */
+scrolledwindow.kumo-scroll,
+scrolledwindow.kumo-scroll > viewport {
+  background: transparent;
+}
+
+scrolledwindow.kumo-scroll undershoot.top,
+scrolledwindow.kumo-scroll undershoot.bottom {
+  background: none;
+}
+
+scrolledwindow.kumo-scroll scrollbar {
+  background: transparent;
+  border: none;
+}
+
+scrolledwindow.kumo-scroll scrollbar slider {
+  min-width: 5px;
+  min-height: 24px;
+  background-color: alpha(@k-cloud, 0.55);
+  border-radius: 999px;
+}
+
+/* ── Chat page: left 2/3 (history + text area) ──────────────────────────── */
+.chat-history-frame {
+  padding: 6px 4px;
+  border-radius: 20px;
+  background-color: alpha(@k-cloud, 0.14);
+  border: 1px solid alpha(@k-cloud, 0.44);
+}
+
+.chat-messages {
+  padding: 12px 14px;
+}
+
+.bubble {
+  padding: 10px 14px;
+  border-radius: 18px;
+  font-size: 14px;
+  text-shadow: none;
+}
+
+.bubble-kumo {
+  background-color: alpha(@k-cloud, 0.92);
+  color: @k-ink;
+  border-bottom-left-radius: 6px;
+}
+
+.bubble-user {
+  background-image: linear-gradient(180deg, @k-sky, @k-deep);
+  color: @k-cloud;
+  border-bottom-right-radius: 6px;
+}
+
+.bubble-meta {
+  padding: 0 6px;
+  font-size: 11px;
+  color: alpha(@k-ink, 0.62);
+  text-shadow: none;
+}
+
+/* Spacious multiline text area at bottom left */
+.chat-input-frame {
+  padding: 10px 12px 8px 12px;
+  border-radius: 20px;
+  background-color: alpha(@k-cloud, 0.24);
+  border: 1.5px solid alpha(@k-cloud, 0.72);
+}
+
+.chat-input-frame:focus-within {
+  background-color: alpha(@k-cloud, 0.34);
+  border-color: @k-cloud;
+}
+
+textview.chat-textarea,
+textview.chat-textarea > text {
+  background: transparent;
+  color: @k-ink;
+  caret-color: @k-ink;
+  font-size: 14px;
+}
+
+.chat-placeholder {
+  padding: 1px 2px;
+  color: alpha(@k-ink, 0.52);
+  font-size: 14px;
+}
+
+.chat-input-footer {
+  padding-top: 4px;
+  border-top: 1px solid alpha(@k-cloud, 0.35);
+}
+
+.chat-input-hint {
+  font-size: 11.5px;
+  color: alpha(@k-ink, 0.58);
+}
+
+.chat-send-btn {
+  min-height: 28px;
+  padding: 3px 16px;
+  border-radius: 999px;
+  border: none;
+  box-shadow: none;
+  background-image: linear-gradient(180deg, @k-sky, @k-deep);
+  color: @k-cloud;
+  font-size: 13px;
+  font-weight: 700;
+  text-shadow: none;
+}
+
+.chat-send-btn:hover {
+  background-image: linear-gradient(180deg, shade(@k-sky, 1.07), @k-deep);
+}
+
+.chat-send-btn:disabled {
+  opacity: 0.45;
+}
+
+/* ── Chat page: right 1/3 (cloud logo + pending queue) ──────────────────── */
+.kumo-logo-wrap {
+  padding: 4px 0 2px 0;
+}
+
+.queue-header {
+  padding: 0 4px;
+}
+
+.queue-title {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  color: @k-ink;
+}
+
+.queue-count {
+  min-width: 22px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background-color: alpha(@k-cloud, 0.55);
+  color: @k-ink;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.queue-list {
+  padding: 2px 2px 6px 2px;
+}
+
+.queue-empty {
+  padding: 24px 8px;
+  color: alpha(@k-ink, 0.62);
+  font-size: 13px;
+}
+
+/* Proposal card (Task / Schedule item) */
+.proposal-card {
+  padding: 11px 12px;
+  border-radius: 16px;
+  background-color: alpha(@k-cloud, 0.20);
+  border: 1.5px solid alpha(@k-cloud, 0.68);
+}
+
+.proposal-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  text-shadow: none;
+}
+
+.proposal-badge.kind-task {
+  background-color: alpha(@k-cloud, 0.85);
+  color: @k-deep;
+}
+
+.proposal-badge.kind-event {
+  background-color: alpha(@k-deep, 0.85);
+  color: @k-cloud;
+}
+
+.proposal-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: @k-ink;
+  text-shadow: none;
+}
+
+.proposal-meta {
+  font-size: 12px;
+  color: alpha(@k-ink, 0.72);
+  text-shadow: none;
+}
+
+.proposal-actions {
+  margin-top: 2px;
+}
+
+.proposal-btn {
+  min-height: 28px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 700;
+  box-shadow: none;
+  transition: background-color 140ms ease, opacity 140ms ease;
+}
+
+/* Add button: white button & white text */
+.proposal-btn-add {
+  background-color: alpha(@k-cloud, 0.24);
+  border: 1.5px solid @k-cloud;
+  color: @k-cloud;
+  text-shadow: 0 1px 2px alpha(@k-ink, 0.55);
+}
+
+.proposal-btn-add:hover {
+  background-color: alpha(@k-cloud, 0.38);
+}
+
+/* Cancel (reject) button: black button */
+.proposal-btn-cancel {
+  background-color: @k-black;
+  border: 1.5px solid @k-black;
+  color: @k-cloud;
+  text-shadow: none;
+}
+
+.proposal-btn-cancel:hover {
+  background-color: #242933;
+  border-color: #242933;
+}
+
+/* ── Schedule page ──────────────────────────────────────────────────────── */
+.schedule-controls {
+  padding: 0 2px;
+}
+
+.schedule-period-label {
+  min-width: 130px;
+  font-size: 13px;
+  font-weight: 700;
+  color: @k-ink;
+  text-shadow: none;
+}
+
+.schedule-nav-btn,
+.schedule-today-btn {
+  min-height: 28px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 1px solid alpha(@k-cloud, 0.72);
+  background-color: alpha(@k-cloud, 0.26);
+  color: @k-ink;
+  font-size: 13px;
+  font-weight: 700;
+  box-shadow: none;
+}
+
+.schedule-nav-btn:hover,
+.schedule-today-btn:hover {
+  background-color: alpha(@k-cloud, 0.48);
+}
+
+/* Column headers above the subdivided timeline */
+.calendar-header-row {
+  padding-right: 2px;
+}
+
+.cal-col-header {
+  padding: 5px 4px;
+  border-radius: 12px;
+  background-color: alpha(@k-cloud, 0.20);
+  border: 1px solid alpha(@k-cloud, 0.48);
+}
+
+.cal-col-header.current {
+  background-color: @k-cloud;
+  border-color: @k-cloud;
+}
+
+.cal-col-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: @k-ink;
+  text-shadow: none;
+}
+
+.cal-col-header.compact .cal-col-title {
+  font-size: 12px;
+}
+
+.cal-col-sub {
+  font-size: 11px;
+  font-weight: 600;
+  color: alpha(@k-ink, 0.68);
+  text-shadow: none;
+}
+
+.cal-col-header.current .cal-col-title,
+.cal-col-header.current .cal-col-sub {
+  color: @k-deep;
+}
