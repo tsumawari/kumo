@@ -46,14 +46,14 @@ window.kumo * {
 
 .segmented-sep {
   min-width: 1px;
-  margin: 6px 2px;
+  margin: 0;
   background-color: alpha(@k-cloud, 0.45);
 }
 
 .segmented-btn {
   min-height: 30px;
   padding: 4px 18px;
-  border-radius: 999px;
+  border-radius: 0;
   border: none;
   box-shadow: none;
   background: transparent;
@@ -62,6 +62,18 @@ window.kumo * {
   font-weight: 600;
   text-shadow: 0 1px 2px alpha(@k-ink, 0.42);
   transition: background-color 150ms ease, color 150ms ease;
+}
+
+.segmented-btn:first-child {
+  border-radius: 999px 0 0 999px;
+}
+
+.segmented-btn:last-child {
+  border-radius: 0 999px 999px 0;
+}
+
+.segmented-btn:first-child:last-child {
+  border-radius: 999px;
 }
 
 .segmented-btn:hover:not(.active) {
