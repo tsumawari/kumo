@@ -243,19 +243,19 @@ scrolledwindow.kumo-scroll scrollbar slider {
 .bubble {
   padding: 10px 14px;
   border-radius: 18px;
+  background-color: alpha(@k-cloud, 0.24);
+  border: 1.5px solid alpha(@k-cloud, 0.72);
   font-size: 14px;
   text-shadow: none;
 }
 
 .bubble-kumo {
-  background-color: alpha(@k-cloud, 0.92);
-  color: @k-ink;
+  color: @k-cloud;
   border-bottom-left-radius: 6px;
 }
 
 .bubble-user {
-  background-image: linear-gradient(180deg, @k-sky, @k-deep);
-  color: @k-cloud;
+  color: @k-black;
   border-bottom-right-radius: 6px;
 }
 
