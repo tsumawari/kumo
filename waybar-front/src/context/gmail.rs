@@ -16,7 +16,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use std::time::Duration;
 
-use crate::context::{ContextItem, ContextSource, ContextSourceKind};
+use crate::context::{CONTEXT_PAST_DAYS, ContextItem, ContextSource, ContextSourceKind};
 use crate::model::time;
 
 const GMAIL_API_BASE: &str = "https://gmail.googleapis.com/gmail/v1/users/me";
@@ -128,7 +128,7 @@ impl ContextSource for GmailSource {
         }
         let token = self.resolve_access_token()?;
         let list_url = format!(
-            "{GMAIL_API_BASE}/messages?q=newer_than:30d&maxResults={MAX_EMAILS}"
+            "{GMAIL_API_BASE}/messages?q=newer_than:{CONTEXT_PAST_DAYS}d&maxResults={MAX_EMAILS}"
         );
         let list_json = self.get_gmail_json(&list_url, &token)?;
         let Some(messages) = list_json.get("messages").and_then(Value::as_array) else {

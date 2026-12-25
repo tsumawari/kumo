@@ -1,12 +1,12 @@
 //! Unified JSON context provider fed to Kumo on every popup open.
 //!
 //! Combines:
-//! - Beeper Desktop local REST API messages from the past 30 days
-//! - Gmail API emails from the past 30 days
-//! - Backend tasks and calendar events in the [now - 30d, now + 30d] window
+//! - Beeper Desktop local REST API messages from the past 3 days
+//! - Gmail API emails from the past 3 days
+//! - Backend tasks and calendar events in the [now - 3d, now + 14d] window
 //!
 //! Intentionally stateless (does not track/skip already-processed items) so Kumo
-//! always sees the complete rolling 30-day window.
+//! always sees the complete rolling window.
 
 pub mod beeper;
 pub mod gmail;
@@ -18,8 +18,8 @@ use serde_json::json;
 use crate::api::ApiClient;
 use crate::model::{CalendarEvent, Task, time};
 
-pub const CONTEXT_PAST_DAYS: i32 = 30;
-pub const CONTEXT_FUTURE_DAYS: i32 = 30;
+pub const CONTEXT_PAST_DAYS: i32 = 3;
+pub const CONTEXT_FUTURE_DAYS: i32 = 14;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -58,8 +58,8 @@ pub struct ContextSnapshot {
 }
 
 impl ContextSnapshot {
-    pub fn to_pretty_json(&self) -> String {
-        serde_json::to_string_pretty(self).unwrap_or_else(|_| "{}".into())
+    pub fn to_compact_json(&self) -> String {
+        serde_json::to_string(self).unwrap_or_else(|_| "{}".into())
     }
 
     pub fn has_messages(&self) -> bool {

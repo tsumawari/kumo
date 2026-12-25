@@ -89,7 +89,7 @@ impl KumoAgent {
         })
     }
 
-    /// Runs an automatic on-open pass over the rolling 30-day `ContextSnapshot` JSON
+    /// Runs an automatic on-open pass over the rolling `ContextSnapshot` JSON
     /// so Kumo immediately queues tasks/events discovered in Beeper/Gmail messages.
     pub fn run_context_sync(
         &self,
@@ -99,14 +99,17 @@ impl KumoAgent {
         user_id: Option<u64>,
     ) -> Result<AgentOutcome, String> {
         let prompt = format!(
-            "Review the following JSON context from the user's messages/emails (past 30 days) and existing tasks/calendar events (past 30 days to next 30 days).\n\
+            "Review the following JSON context from the user's messages/emails (past {} days) and existing tasks/calendar events (past {} days to next {} days).\n\
              For any clear, actionable task or calendar event mentioned in `messages` that is NOT already in `existing_tasks` or `existing_events`, call `create_task` or `create_calendar_event` now.\n\
              Remember:\n\
              - NEVER invent a task deadline or work_time_hours if not stated in the message.\n\
              - NEVER invent a calendar event start_time if not stated in the message.\n\
              - If nothing new can be queued, reply briefly with \"No new items found from recent messages.\".\n\n\
              ```json\n{}\n```",
-            snapshot.to_pretty_json()
+            snapshot.window_past_days,
+            snapshot.window_past_days,
+            snapshot.window_future_days,
+            snapshot.to_compact_json()
         );
 
         let mut messages = vec![
@@ -227,7 +230,9 @@ pub fn build_system_prompt(profile: &UserProfile, snapshot: Option<&ContextSnaps
                 "existing_events": snap.existing_events,
             });
             format!(
-                "\n\nCurrent rolling context (tasks & calendar events from the past 30 days through the next 30 days):\n```json\n{}\n```",
+                "\n\nCurrent rolling context (tasks & calendar events from the past {} days through the next {} days):\n```json\n{}\n```",
+                snap.window_past_days,
+                snap.window_future_days,
                 serde_json::to_string(&compact).unwrap_or_else(|_| "{}".into())
             )
         }

@@ -45,12 +45,12 @@ Kumo is a Waybar-integrated AI task & calendar assistant composed of:
 | `src/profile.rs` | `UserProfile` persisted to `~/.config/kumo/profile.json` (user personality & priority description for Kumo). |
 | `src/secrets.rs` | Plain `KEY=value` secrets loader (`~/.config/kumo/secrets`) called at startup before GTK init so Waybar-launched instances pick up Beeper/Gmail/LLM tokens. |
 | `src/pdf.rs` | `ParsedPdf` PDF-to-text extractor (`pdf-extract`) formatting imported PDFs for silent injection into Kumo's LLM context. |
-| `src/context/mod.rs` | Unified JSON `ContextItem`, `ContextSnapshot`, `ContextSource` trait, and stateless rolling 30-day `ContextFeed`. |
-| `src/context/beeper.rs` | `BeeperSource` querying Beeper Desktop local REST API (`http://127.0.0.1:23373`, Bearer token) for past-30d messages. |
-| `src/context/gmail.rs` | `GmailSource` querying Gmail REST API v1 (`newer_than:30d`, OAuth2 access or refresh token) into the same `ContextItem` schema. |
+| `src/context/mod.rs` | Unified JSON `ContextItem`, `ContextSnapshot` (compact JSON), `ContextSource` trait, and stateless rolling `-3d / +14d` `ContextFeed`. |
+| `src/context/beeper.rs` | `BeeperSource` querying Beeper Desktop local REST API (`http://127.0.0.1:23373`, Bearer token) for past-3d messages. |
+| `src/context/gmail.rs` | `GmailSource` querying Gmail REST API v1 (`newer_than:3d`, OAuth2 access or refresh token) into the same `ContextItem` schema. |
 | `src/llm/client.rs` | OpenAI-compatible `LlmClient` targeting local Basalt (`http://127.0.0.1:28477/v1`, model `gemma4-26b`, `reasoning_effort: "none"`) with SSE token & tool-call streaming (`complete_streaming`). |
 | `src/llm/tools.rs` | Kumo's 5 tools (`create_task`, `create_calendar_event`, read-only `list_calendar_events`, `delete_calendar_event`, `add_time` date/time calculator) producing session `Proposal`s (no priority-list tools). |
-| `src/llm/agent.rs` | `KumoAgent` system prompt (user profile + ±30d JSON context + strict non-inference rules for deadlines/work_time/start_time) and streaming multi-round tool-calling loop (`StreamEvent`). |
+| `src/llm/agent.rs` | `KumoAgent` system prompt (user profile + `-3d / +14d` compact JSON context + strict non-inference rules for deadlines/work_time/start_time) and streaming multi-round tool-calling loop (`StreamEvent`). |
 | `src/model/mod.rs` | Shared models: `Page`, `Sender`, `ChatMessage`, `Proposal` (`Task` \| `Event` \| `DeleteEvent`), `ProposalKind`, `ScheduleView`, `EventTone`, `CalendarBlock`, `DeadlineMarker`, `CalendarColumn`, `CalendarSpec`, `PeriodCursor`. |
 | `src/model/user.rs` & `time.rs` | `User` domain model and shared `glib::DateTime` ↔ RFC 3339 conversion helpers. |
 | `src/model/rating.rs` | Reusable `BoundedRating<MIN, MAX>` + aliases `Enjoyment` (1–10), `TaskPriority` (1–10), `EventPriority` (1–3). |
