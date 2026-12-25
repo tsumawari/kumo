@@ -40,15 +40,6 @@ fn main() -> glib::ExitCode {
         }
     }
 
-    // Route `gtk::FileDialog` through `xdg-desktop-portal` (`org.freedesktop.portal.FileChooser`)
-    // so non-Nix-wrapped builds don't crash looking for `org.gtk.gtk4.Settings.FileChooser`.
-    if std::env::var_os("GDK_DEBUG").is_none() {
-        // SAFETY: called at startup before any threads or GTK initialization.
-        unsafe {
-            std::env::set_var("GDK_DEBUG", "portals");
-        }
-    }
-
     let app = gtk::Application::builder().application_id(APP_ID).build();
 
     if matches!(args.get(1).map(String::as_str), Some("hide")) {

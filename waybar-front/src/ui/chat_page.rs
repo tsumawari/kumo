@@ -22,16 +22,18 @@ use crate::model::{ChatMessage, Proposal, Sender};
 use crate::pdf::ParsedPdf;
 use crate::profile::UserProfile;
 use crate::ui::logo::KumoLogo;
+use crate::ui::pdf_picker::PdfPicker;
 use crate::ui::proposal_card::ProposalAction;
 use crate::ui::proposal_queue::ProposalQueue;
 
 pub struct ChatPage {
-    root: gtk::Grid,
+    root: gtk::Overlay,
     messages_box: gtk::Box,
     text_view: gtk::TextView,
     hint_label: gtk::Label,
     send_btn: gtk::Button,
     pdf_chips_box: gtk::Box,
+    pdf_picker: Rc<PdfPicker>,
     queue: Rc<ProposalQueue>,
     api: ApiClient,
     active_user_id: Rc<Cell<Option<u64>>>,
@@ -42,7 +44,6 @@ pub struct ChatPage {
     attached_pdfs: Rc<RefCell<Vec<ParsedPdf>>>,
     llm_busy: Rc<Cell<bool>>,
     sync_in_flight: Rc<Cell<bool>>,
-    suppress_autohide: Rc<Cell<bool>>,
 }
 
 impl ChatPage {
@@ -51,19 +52,23 @@ impl ChatPage {
         active_user_id: Rc<Cell<Option<u64>>>,
         agent: KumoAgent,
         profile: Rc<RefCell<UserProfile>>,
-        suppress_autohide: Rc<Cell<bool>>,
         on_data_changed: F,
     ) -> Rc<Self>
     where
         F: Fn() + 'static,
     {
         // 3-column homogeneous grid: columns 0..2 = chat (2/3), column 2 = right sidebar (1/3)
-        let root = gtk::Grid::new();
-        root.add_css_class("chat-page");
-        root.set_column_homogeneous(true);
-        root.set_column_spacing(18);
+        let grid = gtk::Grid::new();
+        grid.add_css_class("chat-page");
+        grid.set_column_homogeneous(true);
+        grid.set_column_spacing(18);
+        grid.set_vexpand(true);
+        grid.set_hexpand(true);
+
+        let root = gtk::Overlay::new();
         root.set_vexpand(true);
         root.set_hexpand(true);
+        root.set_child(Some(&grid));
 
         // ── Left 2/3: chat history + PDF chips + multiline text area ─────────
         let left_col = gtk::Box::new(gtk::Orientation::Vertical, 10);
@@ -261,8 +266,29 @@ impl ChatPage {
         });
         right_col.append(queue.widget());
 
-        root.attach(&left_col, 0, 0, 2, 1);
-        root.attach(&right_col, 2, 0, 1, 1);
+        grid.attach(&left_col, 0, 0, 2, 1);
+        grid.attach(&right_col, 2, 0, 1, 1);
+
+        let self_weak: Rc<RefCell<std::rc::Weak<Self>>> =
+            Rc::new(RefCell::new(std::rc::Weak::new()));
+
+        let pdf_picker = {
+            let weak_select = self_weak.clone();
+            let weak_close = self_weak.clone();
+            PdfPicker::new(
+                move |path| {
+                    if let Some(p) = weak_select.borrow().upgrade() {
+                        p.import_pdf_path(path);
+                    }
+                },
+                move || {
+                    if let Some(p) = weak_close.borrow().upgrade() {
+                        p.focus_input();
+                    }
+                },
+            )
+        };
+        root.add_overlay(pdf_picker.widget());
 
         let page = Rc::new(Self {
             root,
@@ -271,6 +297,7 @@ impl ChatPage {
             hint_label,
             send_btn: send_btn.clone(),
             pdf_chips_box,
+            pdf_picker,
             queue,
             api,
             active_user_id,
@@ -281,8 +308,8 @@ impl ChatPage {
             attached_pdfs: Rc::new(RefCell::new(Vec::new())),
             llm_busy: Rc::new(Cell::new(false)),
             sync_in_flight: Rc::new(Cell::new(false)),
-            suppress_autohide,
         });
+        *self_weak.borrow_mut() = Rc::downgrade(&page);
 
         append_bubble(
             &page.messages_box,
@@ -331,12 +358,22 @@ impl ChatPage {
         page
     }
 
-    pub fn widget(&self) -> &gtk::Grid {
+    pub fn widget(&self) -> &gtk::Overlay {
         &self.root
     }
 
     pub fn focus_input(&self) {
         self.text_view.grab_focus();
+    }
+
+    /// Closes the in-app PDF picker overlay if open. Returns `true` if it was open.
+    pub fn close_pdf_picker_if_open(&self) -> bool {
+        if self.pdf_picker.is_open() {
+            self.pdf_picker.close();
+            true
+        } else {
+            false
+        }
     }
 
     pub fn set_status_hint(&self, text: &str) {
@@ -471,81 +508,29 @@ impl ChatPage {
     }
 
     fn open_pdf_picker(self: &Rc<Self>) {
-        let filter = gtk::FileFilter::new();
-        filter.set_name(Some("PDF documents (*.pdf)"));
-        filter.add_mime_type("application/pdf");
-        filter.add_pattern("*.pdf");
+        self.pdf_picker.open();
+    }
 
-        let filters = gio::ListStore::new::<gtk::FileFilter>();
-        filters.append(&filter);
-
-        let dialog = gtk::FileDialog::builder()
-            .title("Import PDF for Kumo")
-            .modal(false)
-            .filters(&filters)
-            .default_filter(&filter)
-            .build();
-
-        let window = self
-            .root
-            .root()
-            .and_then(|r| r.downcast::<gtk::Window>().ok());
-
-        // Hide Kumo's Layer::Overlay window while the portal file picker is open
-        // and pass `None` as parent: `gtk4-layer-shell` windows are not xdg_toplevels,
-        // so passing them to `FileDialog::open` breaks Wayland handle export, and
-        // `Layer::Overlay` would otherwise render on top of the picker.
-        self.suppress_autohide.set(true);
-        if let Some(win) = &window {
-            win.set_visible(false);
-        }
-
-        let page = self.clone();
-        dialog.open(None::<&gtk::Window>, None::<&gio::Cancellable>, move |res| {
-            if let Some(win) = &window {
-                win.present();
+    fn import_pdf_path(self: &Rc<Self>, path: std::path::PathBuf) {
+        self.set_status_hint("Parsing PDF…");
+        let page_inner = self.clone();
+        glib::spawn_future_local(async move {
+            let parsed = gio::spawn_blocking(move || ParsedPdf::from_path(&path)).await;
+            match parsed {
+                Ok(Ok(pdf)) => {
+                    let name = pdf.filename.clone();
+                    page_inner.attached_pdfs.borrow_mut().push(pdf);
+                    page_inner.rebuild_pdf_chips();
+                    page_inner.refresh_send_sensitivity();
+                    page_inner.set_status_hint(&format!("Attached \"{name}\" for Kumo"));
+                }
+                Ok(Err(err)) => {
+                    page_inner.set_status_hint(&err);
+                }
+                Err(_) => {
+                    page_inner.set_status_hint("PDF parser worker failed.");
+                }
             }
-            page.focus_input();
-
-            let suppress = page.suppress_autohide.clone();
-            glib::timeout_add_local_once(std::time::Duration::from_millis(300), move || {
-                suppress.set(false);
-            });
-
-            let file = match res {
-                Ok(file) => file,
-                Err(err) => {
-                    if !err.matches(gtk::DialogError::Dismissed) {
-                        page.set_status_hint(&format!("File picker error: {err}"));
-                    }
-                    return;
-                }
-            };
-            let Some(path) = file.path() else {
-                page.set_status_hint("Selected file has no local path.");
-                return;
-            };
-
-            page.set_status_hint("Parsing PDF…");
-            let page_inner = page.clone();
-            glib::spawn_future_local(async move {
-                let parsed = gio::spawn_blocking(move || ParsedPdf::from_path(&path)).await;
-                match parsed {
-                    Ok(Ok(pdf)) => {
-                        let name = pdf.filename.clone();
-                        page_inner.attached_pdfs.borrow_mut().push(pdf);
-                        page_inner.rebuild_pdf_chips();
-                        page_inner.refresh_send_sensitivity();
-                        page_inner.set_status_hint(&format!("Attached \"{name}\" for Kumo"));
-                    }
-                    Ok(Err(err)) => {
-                        page_inner.set_status_hint(&err);
-                    }
-                    Err(_) => {
-                        page_inner.set_status_hint("PDF parser worker failed.");
-                    }
-                }
-            });
         });
     }
 

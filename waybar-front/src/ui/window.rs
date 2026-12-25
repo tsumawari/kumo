@@ -37,7 +37,6 @@ pub struct AppWindow {
     _settings_page: Rc<SettingsPage>,
     _top_bar: TopBar,
     hidden_at: Cell<Option<Instant>>,
-    suppress_autohide: Rc<Cell<bool>>,
 }
 
 impl AppWindow {
@@ -87,7 +86,6 @@ impl AppWindow {
         let agent = KumoAgent::from_env();
         let profile = Rc::new(RefCell::new(UserProfile::load()));
         let active_user_id = Rc::new(Cell::new(None));
-        let suppress_autohide = Rc::new(Cell::new(false));
         let schedule_page = SchedulePage::new();
 
         // Late-bound Weak<AppWindow> slot so ChatPage and TopBar reuse the
@@ -107,7 +105,6 @@ impl AppWindow {
             active_user_id.clone(),
             agent.clone(),
             profile.clone(),
-            suppress_autohide.clone(),
             {
                 let trigger = trigger_refresh.clone();
                 move || trigger()
@@ -201,7 +198,6 @@ impl AppWindow {
             _settings_page: settings_page,
             _top_bar: top_bar,
             hidden_at: Cell::new(None),
-            suppress_autohide,
         });
         *self_weak.borrow_mut() = Rc::downgrade(&app_window);
 
@@ -233,13 +229,16 @@ impl AppWindow {
             });
         }
 
-        // Escape always hides the popup (Capture phase works even inside TextView/SpinButton)
+        // Escape closes the inline PDF picker first if open, otherwise hides Kumo
         {
             let keys = gtk::EventControllerKey::new();
             keys.set_propagation_phase(gtk::PropagationPhase::Capture);
             let w = app_window.clone();
             keys.connect_key_pressed(move |_, key, _, _| {
                 if key == gdk::Key::Escape {
+                    if w.chat_page.close_pdf_picker_if_open() {
+                        return glib::Propagation::Stop;
+                    }
                     w.hide();
                     w.hidden_at.set(Some(Instant::now()));
                     glib::Propagation::Stop
@@ -259,9 +258,6 @@ impl AppWindow {
             let card_ref = card.clone();
             let backdrop_ref = backdrop.clone();
             click_outside.connect_pressed(move |_, _, x, y| {
-                if w.suppress_autohide.get() {
-                    return;
-                }
                 let inside_card = card_ref
                     .compute_bounds(&backdrop_ref)
                     .is_some_and(|rect| {

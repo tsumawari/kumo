@@ -35,7 +35,7 @@ Kumo is a Waybar-integrated AI task & calendar assistant composed of:
 | `toggle.sh` | Waybar date-pill click script (closes other menus, toggles `kumo-front`). |
 | `style.css` | Sky-blue / cloud-white frosted-glass theme (`rgba(163, 202, 235, 0.50)` + `backdrop-filter: blur(20px)`). Hot-reloaded on every popup open. |
 | `assets/kumo-logo.png` | Trimmed pixel-art cloud logo embedded via `include_bytes!`. |
-| `src/main.rs` | Single-instance `gtk::Application` (`dev.kumo.Front`), `hide` D-Bus action, `bar-daemon` headless WebSocket mode, sets default `GSK_RENDERER=cairo` and `GDK_DEBUG=portals`. |
+| `src/main.rs` | Single-instance `gtk::Application` (`dev.kumo.Front`), `hide` D-Bus action, `bar-daemon` headless WebSocket mode, sets default `GSK_RENDERER=cairo`. |
 | `src/bar_socket.rs` | Reusable RFC 6455 WebSocket client (`spawn_ws_stream` + `kumo-front bar-daemon`) powering Waybar `/ws/top-tasks` pills and live desktop `/ws/events` schedule updates. |
 | `src/api/client.rs` | Shared DRY `ApiClient` (`KUMO_API_URL`, default `http://127.0.0.1:47821`), `ApiError`, `is_healthy()`, and JSON/HTTP helpers. |
 | `src/api/users.rs` | User API calls: `create_user`, `get_user`, `list_users`, `delete_user`, `ensure_default_user`. |
@@ -64,7 +64,8 @@ Kumo is a Waybar-integrated AI task & calendar assistant composed of:
 | `src/ui/logo.rs` | `KumoLogo`: fixed-size `DrawingArea` rendering `kumo-logo.png` with Cairo `Filter::Nearest` so pixel art stays sharp without inflating parent grids. |
 | `src/ui/proposal_card.rs` | Reusable `ProposalCard` supporting Task, Schedule Event, and Delete Event cards with Accept/Add and Cancel buttons. |
 | `src/ui/proposal_queue.rs` | Scrollable session-only `ProposalQueue` (`push`, `set_busy`, `remove`) managing `ProposalCard` items and count badge. |
-| `src/ui/chat_page.rs` | 2/3 left chat column (live `KumoAgent` chat + `+ PDF` import & silent context injection + compact `96px` multiline `TextView`) + 1/3 right sidebar (`KumoLogo` + `ProposalQueue`). |
+| `src/ui/pdf_picker.rs` | In-app frosted-glass `PdfPicker` overlay (folder navigation, Downloads/Documents/Desktop/Home shortcuts, live filter, newest-first PDF listing) so `+ PDF` keeps Kumo open and focused. |
+| `src/ui/chat_page.rs` | 2/3 left chat column (live `KumoAgent` chat + inline `+ PDF` picker & silent context injection + compact `96px` multiline `TextView`) + 1/3 right sidebar (`KumoLogo` + `ProposalQueue`). |
 | `src/ui/calendar_grid.rs` | Reusable subdivided vertical-column `CalendarGrid` renderer for all 3 views (event blocks + thin task deadline lines): Daily (7d × 24h), Weekly (4w × 7d), Monthly (12m × 4w). |
 | `src/ui/schedule_page.rs` | Centered `Daily \| Weekly \| Monthly` `SegmentedToggle`, period navigation (`<`, label, `>`, `Today`), and `CalendarGrid` displaying both events and task deadlines. |
 

@@ -561,3 +561,134 @@ textview.chat-textarea > text {
 .cal-col-header.current .cal-col-sub {
   color: @k-deep;
 }
+
+/* ── Inline PDF Picker Overlay (keeps Kumo open and focused) ────────────── */
+.pdf-picker-scrim {
+  background-color: rgba(21, 48, 74, 0.34);
+  border-radius: 18px;
+}
+
+.pdf-picker-modal {
+  padding: 16px 18px;
+  border-radius: 20px;
+  background-color: rgba(235, 246, 255, 0.94);
+  border: 1.5px solid rgba(255, 255, 255, 0.92);
+  box-shadow: 0 12px 32px rgba(21, 48, 74, 0.28);
+  color: @k-ink;
+}
+
+.pdf-picker-title {
+  font-size: 16px;
+  font-weight: 700;
+  color: @k-ink;
+}
+
+.pdf-picker-close {
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: none;
+  box-shadow: none;
+  background-color: rgba(21, 48, 74, 0.08);
+  color: @k-ink;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.pdf-picker-close:hover {
+  background-color: rgba(21, 48, 74, 0.16);
+}
+
+.pdf-picker-shortcut,
+.pdf-picker-up {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(44, 130, 196, 0.25);
+  box-shadow: none;
+  background-color: rgba(255, 255, 255, 0.78);
+  color: @k-ink;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.pdf-picker-shortcut:hover,
+.pdf-picker-up:hover {
+  background-color: @k-cloud;
+  border-color: @k-sky;
+  color: @k-deep;
+}
+
+.pdf-picker-path {
+  font-size: 12px;
+  font-weight: 600;
+  color: alpha(@k-ink, 0.72);
+}
+
+.pdf-picker-filter {
+  padding: 6px 12px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(44, 130, 196, 0.28);
+  background-color: rgba(255, 255, 255, 0.90);
+  color: @k-ink;
+  font-size: 13px;
+}
+
+.pdf-picker-filter:focus {
+  border-color: @k-sky;
+}
+
+.pdf-picker-scroll {
+  border-radius: 12px;
+  background-color: rgba(255, 255, 255, 0.65);
+  border: 1px solid rgba(44, 130, 196, 0.16);
+}
+
+.pdf-picker-list {
+  background: transparent;
+  padding: 4px;
+}
+
+.pdf-picker-row {
+  border-radius: 10px;
+  padding: 6px 10px;
+}
+
+.pdf-picker-row:hover {
+  background-color: rgba(74, 163, 221, 0.16);
+}
+
+.pdf-picker-badge {
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.pdf-picker-badge-pdf {
+  background-color: @k-deep;
+  color: @k-cloud;
+}
+
+.pdf-picker-badge-dir {
+  background-color: rgba(21, 48, 74, 0.12);
+  color: @k-ink;
+}
+
+.pdf-picker-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: @k-ink;
+}
+
+.pdf-picker-meta,
+.pdf-picker-arrow {
+  font-size: 12px;
+  color: alpha(@k-ink, 0.60);
+}
+
+.pdf-picker-empty,
+.pdf-picker-status {
+  font-size: 12px;
+  color: alpha(@k-ink, 0.65);
+}
