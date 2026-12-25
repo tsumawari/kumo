@@ -311,15 +311,6 @@ impl ChatPage {
         });
         *self_weak.borrow_mut() = Rc::downgrade(&page);
 
-        append_bubble(
-            &page.messages_box,
-            &ChatMessage {
-                sender: Sender::Kumo,
-                body: "Hi! I'm Kumo. Tell me what tasks or calendar events you'd like to plan, or attach a PDF with + PDF — I'll queue proposed changes on the right for you to accept or cancel.".into(),
-                timestamp: current_hhmm(),
-            },
-        );
-
         {
             let ph = placeholder.clone();
             let p = page.clone();
@@ -386,14 +377,6 @@ impl ChatPage {
         while let Some(child) = self.messages_box.first_child() {
             self.messages_box.remove(&child);
         }
-        append_bubble(
-            &self.messages_box,
-            &ChatMessage {
-                sender: Sender::Kumo,
-                body: "Chat cleared! What would you like to plan?".into(),
-                timestamp: current_hhmm(),
-            },
-        );
     }
 
     /// Runs on popup open: always refreshes lightweight backend tasks/events for
