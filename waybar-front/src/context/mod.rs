@@ -69,6 +69,16 @@ impl ContextSnapshot {
     }
 }
 
+/// Result of scanning external message sources (Beeper, Gmail).
+#[derive(Clone, Debug)]
+pub struct MessageScanResult {
+    pub past_days: i32,
+    pub scanned_sources: Vec<String>,
+    pub unconfigured_sources: Vec<String>,
+    pub messages: Vec<ContextItem>,
+    pub warnings: Vec<String>,
+}
+
 /// Pluggable external message/email source producing `ContextItem`s.
 pub trait ContextSource: Send + Sync {
     fn name(&self) -> &'static str;
@@ -98,6 +108,71 @@ impl ContextFeed {
         Self { sources }
     }
 
+    /// Fetches recent messages from configured external sources (Beeper, Gmail)
+    /// over the past `past_days` (clamped 1..=30). If `source_filter` is `Some`
+    /// and non-empty, only sources whose `name()` matches an entry
+    /// (case-insensitive, e.g. `"gmail"`, `"beeper"`) are queried.
+    pub fn fetch_messages(
+        &self,
+        past_days: i32,
+        source_filter: Option<&[String]>,
+    ) -> MessageScanResult {
+        let past_days = past_days.clamp(1, 30);
+        let now = glib::DateTime::now_utc().expect("UTC time available");
+        let past_dt = now.add_days(-past_days).unwrap_or_else(|_| now.clone());
+        let since_unix = past_dt.to_unix();
+
+        let active_filter = source_filter.filter(|list| !list.is_empty());
+        let mut scanned_sources = Vec::new();
+        let mut unconfigured_sources = Vec::new();
+        let mut messages = Vec::new();
+        let mut warnings = Vec::new();
+
+        if let Some(filter) = active_filter {
+            for wanted in filter {
+                let w = wanted.trim();
+                if !w.is_empty()
+                    && !self
+                        .sources
+                        .iter()
+                        .any(|src| src.name().eq_ignore_ascii_case(w))
+                {
+                    warnings.push(format!(
+                        "unknown source '{w}' (supported: gmail, beeper)"
+                    ));
+                }
+            }
+        }
+
+        for src in &self.sources {
+            if let Some(filter) = active_filter
+                && !filter
+                    .iter()
+                    .any(|wanted| src.name().eq_ignore_ascii_case(wanted.trim()))
+            {
+                continue;
+            }
+            if !src.is_configured() {
+                unconfigured_sources.push(src.name().to_string());
+                continue;
+            }
+            scanned_sources.push(src.name().to_string());
+            match src.fetch_since(since_unix) {
+                Ok(mut items) => messages.append(&mut items),
+                Err(err) => warnings.push(format!("{}: {err}", src.name())),
+            }
+        }
+        messages.sort_by(|a, b| b.timestamp.cmp(&a.timestamp));
+
+        MessageScanResult {
+            past_days,
+            scanned_sources,
+            unconfigured_sources,
+            messages,
+            warnings,
+        }
+    }
+
     /// Collects the rolling context window (`[-past_days, +future_days]` tasks/events and,
     /// when `include_messages` is true, past `past_days` Beeper/Gmail messages/emails)
     /// without filtering previously seen IDs.
@@ -114,23 +189,13 @@ impl ContextFeed {
         let now = glib::DateTime::now_utc().expect("UTC time available");
         let past_dt = now.add_days(-past_days).unwrap_or_else(|_| now.clone());
         let future_dt = now.add_days(future_days).unwrap_or_else(|_| now.clone());
-        let since_unix = past_dt.to_unix();
 
-        let mut messages = Vec::new();
-        let mut warnings = Vec::new();
-
-        if include_messages {
-            for src in &self.sources {
-                if !src.is_configured() {
-                    continue;
-                }
-                match src.fetch_since(since_unix) {
-                    Ok(mut items) => messages.append(&mut items),
-                    Err(err) => warnings.push(format!("{}: {err}", src.name())),
-                }
-            }
-            messages.sort_by(|a, b| b.timestamp.cmp(&a.timestamp));
-        }
+        let (messages, mut warnings) = if include_messages {
+            let scan = self.fetch_messages(past_days, None);
+            (scan.messages, scan.warnings)
+        } else {
+            (Vec::new(), Vec::new())
+        };
 
         let existing_tasks = match api.get_user_tasks_in_range(user_id, &past_dt, &future_dt) {
             Ok(tasks) => tasks.iter().map(task_to_context_item).collect(),

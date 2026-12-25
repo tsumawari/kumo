@@ -9,12 +9,15 @@
 //!                               `Proposal::DeleteEvent` (session-only until Accept)
 //! 5. `add_time`              -> deterministic date/time arithmetic (months, days,
 //!                               hours, minutes, seconds) so the LLM never does mental date math
+//! 6. `scan_messages`         -> on-demand scan of Gmail emails and Beeper messages
+//!                               via the shared `ContextFeed`
 
 use gtk::glib;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::api::ApiClient;
+use crate::context::ContextFeed;
 use crate::model::{CalendarEvent, Proposal, Task, time};
 
 /// OpenAI-compatible function schemas sent to Basalt (`gemma4-26b`).
@@ -174,6 +177,32 @@ pub fn tool_definitions() -> Vec<Value> {
                 }
             }
         }),
+        json!({
+            "type": "function",
+            "function": {
+                "name": "scan_messages",
+                "description": "Scan the user's recent Gmail emails and Beeper messages on demand so you can read them and propose any actionable tasks or calendar events. Call this whenever the user asks you to scan, check, or look through their emails, Gmail, Beeper, or messages.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "past_days": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 30,
+                            "description": "Optional number of past days to scan (1-30). Omit to use the user's configured default window."
+                        },
+                        "sources": {
+                            "type": "array",
+                            "items": {
+                                "type": "string",
+                                "enum": ["gmail", "beeper"]
+                            },
+                            "description": "Optional list of sources to scan (e.g. [\"gmail\"], [\"beeper\"], or both). Omit to scan both Gmail and Beeper."
+                        }
+                    }
+                }
+            }
+        }),
     ]
 }
 
@@ -227,6 +256,14 @@ struct AddTimeArgs {
     seconds: f64,
 }
 
+#[derive(Default, Deserialize)]
+struct ScanMessagesArgs {
+    #[serde(default)]
+    past_days: Option<i32>,
+    #[serde(default)]
+    sources: Option<Vec<String>>,
+}
+
 /// Executes a single tool call requested by the LLM.
 /// Returns `(tool_result_json, Option<Proposal>)`.
 pub fn execute_tool(
@@ -234,6 +271,7 @@ pub fn execute_tool(
     raw_args: &str,
     api: &ApiClient,
     user_id: Option<u64>,
+    default_past_days: i32,
 ) -> (String, Option<Proposal>) {
     match name {
         "create_task" => exec_create_task(raw_args),
@@ -241,6 +279,10 @@ pub fn execute_tool(
         "list_calendar_events" => (exec_list_events(raw_args, api, user_id), None),
         "delete_calendar_event" => exec_delete_event(raw_args, api, user_id),
         "add_time" => (exec_add_time(raw_args), None),
+        "scan_messages" => {
+            let feed = ContextFeed::from_env();
+            (exec_scan_messages(raw_args, default_past_days, &feed), None)
+        }
         other => (
             json!({ "error": format!("unknown tool '{other}'") }).to_string(),
             None,
@@ -517,6 +559,33 @@ fn exec_add_time(raw_args: &str) -> String {
     .to_string()
 }
 
+fn exec_scan_messages(raw_args: &str, default_past_days: i32, feed: &ContextFeed) -> String {
+    let args: ScanMessagesArgs = if raw_args.trim().is_empty() {
+        ScanMessagesArgs::default()
+    } else {
+        match serde_json::from_str(raw_args) {
+            Ok(a) => a,
+            Err(err) => {
+                return json!({ "error": format!("invalid scan_messages arguments: {err}") })
+                    .to_string();
+            }
+        }
+    };
+
+    let past_days = args.past_days.unwrap_or(default_past_days).clamp(1, 30);
+    let scan = feed.fetch_messages(past_days, args.sources.as_deref());
+
+    json!({
+        "past_days": scan.past_days,
+        "scanned_sources": scan.scanned_sources,
+        "unconfigured_sources": scan.unconfigured_sources,
+        "warnings": scan.warnings,
+        "message_count": scan.messages.len(),
+        "messages": scan.messages,
+    })
+    .to_string()
+}
+
 /// Parses an RFC 3339 timestamp OR a timezone-less ISO 8601 local timestamp
 /// (e.g. `2026-12-26T14:30:00`) using the system's local timezone.
 pub fn parse_llm_datetime(raw: &str) -> Result<glib::DateTime, String> {
@@ -541,6 +610,27 @@ pub fn parse_llm_datetime(raw: &str) -> Result<glib::DateTime, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::context::{ContextItem, ContextSource, ContextSourceKind};
+
+    struct FakeSource {
+        name: &'static str,
+        configured: bool,
+        items: Vec<ContextItem>,
+    }
+
+    impl ContextSource for FakeSource {
+        fn name(&self) -> &'static str {
+            self.name
+        }
+
+        fn is_configured(&self) -> bool {
+            self.configured
+        }
+
+        fn fetch_since(&self, _since_unix: i64) -> Result<Vec<ContextItem>, String> {
+            Ok(self.items.clone())
+        }
+    }
 
     #[test]
     fn create_task_tool_validates_and_builds_proposal() {
@@ -554,7 +644,13 @@ mod tests {
         })
         .to_string();
 
-        let (res, proposal) = execute_tool("create_task", &args, &ApiClient::new("http://127.0.0.1:1"), None);
+        let (res, proposal) = execute_tool(
+            "create_task",
+            &args,
+            &ApiClient::new("http://127.0.0.1:1"),
+            None,
+            3,
+        );
         assert!(res.contains("queued_for_approval"));
         match proposal.expect("proposal produced") {
             Proposal::Task(t) => {
@@ -578,8 +674,13 @@ mod tests {
         })
         .to_string();
 
-        let (res, proposal) =
-            execute_tool("create_calendar_event", &args, &ApiClient::new("http://127.0.0.1:1"), None);
+        let (res, proposal) = execute_tool(
+            "create_calendar_event",
+            &args,
+            &ApiClient::new("http://127.0.0.1:1"),
+            None,
+            3,
+        );
         assert!(res.contains("queued_for_approval"));
         match proposal.expect("proposal produced") {
             Proposal::Event(ev) => {
@@ -602,8 +703,13 @@ mod tests {
         })
         .to_string();
 
-        let (res, proposal) =
-            execute_tool("add_time", &args, &ApiClient::new("http://127.0.0.1:1"), None);
+        let (res, proposal) = execute_tool(
+            "add_time",
+            &args,
+            &ApiClient::new("http://127.0.0.1:1"),
+            None,
+            3,
+        );
         assert!(proposal.is_none());
         let val: Value = serde_json::from_str(&res).expect("valid json");
         let result_str = val["result_datetime"].as_str().expect("result_datetime");
@@ -624,10 +730,64 @@ mod tests {
             r#"{"days": -2, "hours": 4}"#,
             &ApiClient::new("http://127.0.0.1:1"),
             None,
+            3,
         );
         assert!(proposal.is_none());
         let val: Value = serde_json::from_str(&res).expect("valid json");
         assert!(val["result_datetime"].as_str().is_some());
         assert!(val["base_datetime"].as_str().is_some());
+    }
+
+    #[test]
+    fn scan_messages_tool_filters_sources_and_defaults_window() {
+        let feed = ContextFeed::with_sources(vec![
+            Box::new(FakeSource {
+                name: "Beeper",
+                configured: true,
+                items: vec![ContextItem {
+                    id: "b1".into(),
+                    source: ContextSourceKind::Beeper,
+                    channel: "WhatsApp · Alice".into(),
+                    sender: "Alice".into(),
+                    timestamp: "2026-12-25T10:00:00Z".into(),
+                    subject: None,
+                    body: "Dinner tomorrow at 7pm?".into(),
+                    metadata: None,
+                }],
+            }),
+            Box::new(FakeSource {
+                name: "Gmail",
+                configured: true,
+                items: vec![ContextItem {
+                    id: "g1".into(),
+                    source: ContextSourceKind::Gmail,
+                    channel: "Gmail".into(),
+                    sender: "Prof".into(),
+                    timestamp: "2026-12-25T12:00:00Z".into(),
+                    subject: Some("Lab 4 due Friday".into()),
+                    body: "Submit by Friday 23:59, expect ~2 hours.".into(),
+                    metadata: None,
+                }],
+            }),
+        ]);
+
+        // Empty args -> scans both sources using default_past_days = 3
+        let all_res: Value =
+            serde_json::from_str(&exec_scan_messages("{}", 3, &feed)).expect("valid json");
+        assert_eq!(all_res["past_days"], 3);
+        assert_eq!(all_res["message_count"], 2);
+        assert_eq!(all_res["scanned_sources"], json!(["Beeper", "Gmail"]));
+
+        // Filtered to gmail only + custom past_days = 7
+        let gmail_res: Value = serde_json::from_str(&exec_scan_messages(
+            r#"{"past_days": 7, "sources": ["gmail"]}"#,
+            3,
+            &feed,
+        ))
+        .expect("valid json");
+        assert_eq!(gmail_res["past_days"], 7);
+        assert_eq!(gmail_res["message_count"], 1);
+        assert_eq!(gmail_res["scanned_sources"], json!(["Gmail"]));
+        assert_eq!(gmail_res["messages"][0]["id"], "g1");
     }
 }

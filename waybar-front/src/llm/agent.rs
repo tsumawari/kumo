@@ -109,6 +109,7 @@ impl KumoAgent {
              Remember:\n\
              - NEVER invent a task deadline or work_time_hours if not stated in the message.\n\
              - NEVER invent a calendar event start_time if not stated in the message.\n\
+             - Do NOT call `scan_messages` here because the recent messages are already provided below.\n\
              - If nothing new can be queued, reply briefly with \"No new items found from recent messages.\".\n\n\
              ```json\n{}\n```",
             snapshot.window_past_days,
@@ -190,12 +191,19 @@ impl KumoAgent {
             produced_messages.push(assistant_msg);
 
             for call in calls {
-                on_event(StreamEvent::ToolStatus(format!(
-                    "Running {}…",
-                    call.function.name
-                )));
-                let (tool_json, maybe_proposal) =
-                    execute_tool(&call.function.name, &call.function.arguments, api, user_id);
+                let status = if call.function.name == "scan_messages" {
+                    "Scanning Gmail & Beeper messages…".to_string()
+                } else {
+                    format!("Running {}…", call.function.name)
+                };
+                on_event(StreamEvent::ToolStatus(status));
+                let (tool_json, maybe_proposal) = execute_tool(
+                    &call.function.name,
+                    &call.function.arguments,
+                    api,
+                    user_id,
+                    profile.context_past_days,
+                );
                 if let Some(p) = maybe_proposal {
                     on_event(StreamEvent::Proposal(p.clone()));
                     proposals.push(p);
@@ -280,6 +288,7 @@ pub fn build_system_prompt(profile: &UserProfile, snapshot: Option<&ContextSnaps
             - Calling `delete_calendar_event(event_id)` queues a Delete confirmation card in the Pending Queue.\n\
          5. For showing the user's schedule, use `list_calendar_events` (read-only) and present calendar events and upcoming task deadlines cleanly.\n\
          6. ALWAYS call `add_time` whenever you need to compute, shift, or time any date/time (e.g. \"in 3 days\", \"in 2 months\", \"next week\", adding a duration to `start_time` to get `end_time`, or moving a deadline). Never do date/time arithmetic in your head.\n\
-         7. Keep replies friendly, brief, and clear.{extra_system_section}{calendar_context}"
+         7. Use `scan_messages` whenever the user asks you to scan, check, or look through their Gmail emails and/or Beeper messages (optionally passing `past_days` or `sources`: `[\"gmail\"]` / `[\"beeper\"]`). After scanning, compare the returned messages against `existing_tasks` and `existing_events`, queue any clear actionable tasks/events (following rules 2 and 3 strictly—never guessing missing deadlines, work_time_hours, or start_time), and briefly summarize what you found or ask for missing details.\n\
+         8. Keep replies friendly, brief, and clear.{extra_system_section}{calendar_context}"
     )
 }
