@@ -5,6 +5,7 @@ pub mod proposal_card;
 pub mod proposal_queue;
 pub mod schedule_page;
 pub mod segmented_toggle;
+pub mod settings_page;
 pub mod top_bar;
 pub mod window;
 

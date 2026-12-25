@@ -1,5 +1,7 @@
 package tasklist
 
+import "github.com/tsumawari/kumo/backend/internal/model"
+
 // Gate routing and list-priority constants.
 //
 // All durations (work time, time until deadline, deadline buffer, deadline cap)
@@ -80,4 +82,38 @@ func DefaultPriorityWeights() PriorityWeights {
 		SlackDeadlineWeight: SlackDeadlineWeight,
 		DeadlineCap:         DeadlineCap,
 	}
+}
+
+// DefaultUserWeights builds a complete model.UserWeights from package constants.
+func DefaultUserWeights(userID int64) model.UserWeights {
+	return model.UserWeights{
+		UserID:              userID,
+		ImportanceWeight:    ImportanceWeight,
+		TimeOfWorkWeight:    TimeOfWorkWeight,
+		DeadlineWeight:      DeadlineWeight,
+		ThreshWork:          ThreshWork,
+		ImportanceExponent:  ImportanceExponent,
+		PressureComponent:   PressureComponent,
+		DeadlineBuffer:      DeadlineBuffer,
+		EnjoymentWeight:     EnjoymentWeight,
+		SlackDeadlineWeight: SlackDeadlineWeight,
+		DeadlineCap:         DeadlineCap,
+	}
+}
+
+// SplitUserWeights converts a persisted model.UserWeights into GateWeights and PriorityWeights.
+func SplitUserWeights(w model.UserWeights) (GateWeights, PriorityWeights) {
+	return GateWeights{
+			ImportanceWeight: w.ImportanceWeight,
+			TimeOfWorkWeight: w.TimeOfWorkWeight,
+			DeadlineWeight:   w.DeadlineWeight,
+			ThreshWork:       w.ThreshWork,
+		}, PriorityWeights{
+			ImportanceExponent:  w.ImportanceExponent,
+			PressureComponent:   w.PressureComponent,
+			DeadlineBuffer:      w.DeadlineBuffer,
+			EnjoymentWeight:     w.EnjoymentWeight,
+			SlackDeadlineWeight: w.SlackDeadlineWeight,
+			DeadlineCap:         w.DeadlineCap,
+		}
 }

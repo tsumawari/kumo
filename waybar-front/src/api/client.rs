@@ -115,6 +115,28 @@ impl ApiClient {
         parse_json_response(resp)
     }
 
+    pub(crate) fn put_json<B: Serialize, T: DeserializeOwned>(
+        &self,
+        path: &str,
+        body: &B,
+    ) -> Result<T, ApiError> {
+        let resp = self
+            .agent
+            .put(&self.url(path))
+            .send_json(body)
+            .map_err(|e| ApiError::Transport(e.to_string()))?;
+        parse_json_response(resp)
+    }
+
+    pub(crate) fn delete_json<T: DeserializeOwned>(&self, path: &str) -> Result<T, ApiError> {
+        let resp = self
+            .agent
+            .delete(&self.url(path))
+            .call()
+            .map_err(|e| ApiError::Transport(e.to_string()))?;
+        parse_json_response(resp)
+    }
+
     pub(crate) fn patch_json<B: Serialize, T: DeserializeOwned>(
         &self,
         path: &str,

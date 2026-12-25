@@ -21,17 +21,19 @@ import (
 )
 
 type memStore struct {
-	nextID int64
-	users  map[int64]model.User
-	tasks  map[int64]model.Task
-	events map[int64]model.CalendarEvent
+	nextID  int64
+	users   map[int64]model.User
+	tasks   map[int64]model.Task
+	events  map[int64]model.CalendarEvent
+	weights map[int64]model.UserWeights
 }
 
 func newMemStore() *memStore {
 	return &memStore{
-		users:  make(map[int64]model.User),
-		tasks:  make(map[int64]model.Task),
-		events: make(map[int64]model.CalendarEvent),
+		users:   make(map[int64]model.User),
+		tasks:   make(map[int64]model.Task),
+		events:  make(map[int64]model.CalendarEvent),
+		weights: make(map[int64]model.UserWeights),
 	}
 }
 
@@ -213,6 +215,35 @@ func (m *memStore) UpdateEvent(_ context.Context, userID, eventID int64, patch m
 	}
 	m.events[eventID] = e
 	return e, nil
+}
+
+func (m *memStore) GetUserWeights(_ context.Context, userID int64) (model.UserWeights, error) {
+	w, ok := m.weights[userID]
+	if !ok {
+		return model.UserWeights{}, store.ErrNotFound
+	}
+	return w, nil
+}
+
+func (m *memStore) UpsertUserWeights(_ context.Context, userID int64, in model.UserWeights) (model.UserWeights, error) {
+	if _, ok := m.users[userID]; !ok {
+		return model.UserWeights{}, store.ErrNotFound
+	}
+	if err := in.Validate(); err != nil {
+		return model.UserWeights{}, err
+	}
+	in.UserID = userID
+	in.UpdatedAt = time.Now().UTC()
+	m.weights[userID] = in
+	return in, nil
+}
+
+func (m *memStore) ResetUserWeights(_ context.Context, userID int64) error {
+	if _, ok := m.users[userID]; !ok {
+		return store.ErrNotFound
+	}
+	delete(m.weights, userID)
+	return nil
 }
 
 func doReq(t *testing.T, router http.Handler, method, path string, body any) *httptest.ResponseRecorder {
@@ -644,5 +675,55 @@ func TestWebSocketPushesEventsOnConnectAndMutations(t *testing.T) {
 	}
 	if len(payload.Events) != 0 {
 		t.Fatalf("expected 0 events after delete, got %d", len(payload.Events))
+	}
+}
+
+func TestUserWeightsPersistenceAndRecalculation(t *testing.T) {
+	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+	ms := newMemStore()
+	r := tasklist.NewRouter()
+	r.Now = func() time.Time { return now }
+	router := NewRouterWithTaskLists(ms, tasklist.NewManager(ms, r))
+
+	doReq(t, router, http.MethodPost, "/api/users", map[string]any{"name": "Fabio", "email": "fabio@kumo.dev"})
+	// Add a task with gate = 1.0*5 + 1.0*2 - 0.25*16 = +3.0 -> work list under default ThreshWork=0
+	doReq(t, router, http.MethodPost, "/api/users/1/tasks", map[string]any{
+		"title": "Mid task", "category": "Work", "deadline": now.Add(16 * time.Hour).Format(time.RFC3339),
+		"enjoyment": 6, "priority": 5, "work_time_hours": 2.0,
+	})
+
+	// 1. GET /weights returns defaults
+	rec := doReq(t, router, http.MethodGet, "/api/users/1/weights", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("get weights status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var w model.UserWeights
+	_ = json.Unmarshal(rec.Body.Bytes(), &w)
+	if w.ThreshWork != tasklist.ThreshWork || w.DeadlineCap != tasklist.DeadlineCap {
+		t.Fatalf("expected defaults, got %+v", w)
+	}
+
+	// 2. Raising ThreshWork to 10.0 moves the task from work_list to slack_list immediately
+	w.ThreshWork = 10.0
+	rec = doReq(t, router, http.MethodPut, "/api/users/1/weights", w)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("put weights status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	rec = doReq(t, router, http.MethodGet, "/api/users/1/task-lists", nil)
+	var lists tasklist.TaskLists
+	_ = json.Unmarshal(rec.Body.Bytes(), &lists)
+	if len(lists.WorkList) != 0 || len(lists.SlackList) != 1 {
+		t.Fatalf("expected task moved to slack_list after raising thresh_work, got work=%d slack=%d", len(lists.WorkList), len(lists.SlackList))
+	}
+
+	// 3. DELETE /weights resets to defaults and moves task back to work_list
+	rec = doReq(t, router, http.MethodDelete, "/api/users/1/weights", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("reset weights status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	rec = doReq(t, router, http.MethodGet, "/api/users/1/task-lists", nil)
+	_ = json.Unmarshal(rec.Body.Bytes(), &lists)
+	if len(lists.WorkList) != 1 || len(lists.SlackList) != 0 {
+		t.Fatalf("expected task back in work_list after reset, got work=%d slack=%d", len(lists.WorkList), len(lists.SlackList))
 	}
 }

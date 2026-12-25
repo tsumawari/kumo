@@ -343,9 +343,26 @@ impl ChatPage {
         self.hint_label.set_label(text);
     }
 
-    /// Runs on every popup open: collects the rolling past-30d messages/emails
-    /// and ±30d tasks/events JSON snapshot, updates chat context, and if external
-    /// messages exist, asks Kumo to queue any new tasks/events found in them.
+    /// Clears the current session's chat messages and LLM conversation history.
+    pub fn clear_history(&self) {
+        self.history.borrow_mut().clear();
+        while let Some(child) = self.messages_box.first_child() {
+            self.messages_box.remove(&child);
+        }
+        append_bubble(
+            &self.messages_box,
+            &ChatMessage {
+                sender: Sender::Kumo,
+                body: "Chat cleared! What would you like to plan?".into(),
+                timestamp: current_hhmm(),
+            },
+        );
+    }
+
+    /// Runs on every popup open: collects the rolling past-Nd messages/emails
+    /// and [-past, +future] tasks/events JSON snapshot, updates chat context,
+    /// and if auto-sync is enabled and external messages exist, asks Kumo to
+    /// queue any new tasks/events found in them.
     pub fn sync_context_on_open(self: &Rc<Self>, user_id: u64) {
         if self.sync_in_flight.get() {
             return;
@@ -360,8 +377,13 @@ impl ChatPage {
         glib::spawn_future_local(async move {
             let fetched = gio::spawn_blocking(move || {
                 let feed = ContextFeed::from_env();
-                let (snapshot, warnings) = feed.collect(&api, user_id);
-                let llm_outcome = if snapshot.has_messages() {
+                let (snapshot, warnings) = feed.collect_window(
+                    &api,
+                    user_id,
+                    profile.context_past_days,
+                    profile.context_future_days,
+                );
+                let llm_outcome = if profile.auto_sync_on_open && snapshot.has_messages() {
                     Some(agent.run_context_sync(&snapshot, &profile, &api, Some(user_id)))
                 } else {
                     None
@@ -588,7 +610,12 @@ impl ChatPage {
             let fresh_snapshot = match (snapshot, user_id) {
                 (Some(snap), _) => Some(snap),
                 (None, Some(uid)) => {
-                    let (snap, _) = ContextFeed::from_env().collect(&api, uid);
+                    let (snap, _) = ContextFeed::from_env().collect_window(
+                        &api,
+                        uid,
+                        profile.context_past_days,
+                        profile.context_future_days,
+                    );
                     Some(snap)
                 }
                 (None, None) => None,

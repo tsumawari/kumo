@@ -42,7 +42,8 @@ Kumo is a Waybar-integrated AI task & calendar assistant composed of:
 | `src/api/users.rs` | User API calls: `create_user`, `get_user`, `list_users`, `delete_user`, `ensure_default_user`. |
 | `src/api/tasks.rs` | Task API calls: `get_user_tasks`, `get_user_tasks_in_range`, `get_task`, `add_task`, `delete_task`, `update_task` + DRY single-attribute wrappers (`update_task_{title,category,deadline,enjoyment,priority,work_time,finished}`). |
 | `src/api/events.rs` | Event API calls: `get_user_events`, `get_user_events_in_range`, `get_event`, `add_event`, `delete_event`, `update_event` + DRY single-attribute wrappers (`update_event_{title,category,start,end,priority}`). |
-| `src/profile.rs` | `UserProfile` persisted to `~/.config/kumo/profile.json` (user personality & priority description for Kumo). |
+| `src/api/weights.rs` | Per-user weights API calls (`UserWeights`, `get_user_weights`, `update_user_weights`, `reset_user_weights`). |
+| `src/profile.rs` | `UserProfile` persisted to `~/.config/kumo/profile.json` (personality/priorities, custom system prompt context, rolling context window days, auto-sync toggle, LLM temperature & max tokens). |
 | `src/secrets.rs` | Plain `KEY=value` secrets loader (`~/.config/kumo/secrets`) called at startup before GTK init so Waybar-launched instances pick up Beeper/Gmail/LLM tokens. |
 | `src/pdf.rs` | `ParsedPdf` PDF-to-text extractor (`pdf-extract`) formatting imported PDFs for silent injection into Kumo's LLM context. |
 | `src/context/mod.rs` | Unified JSON `ContextItem`, `ContextSnapshot` (compact JSON), `ContextSource` trait, and stateless rolling `-3d / +14d` `ContextFeed`. |
@@ -59,7 +60,8 @@ Kumo is a Waybar-integrated AI task & calendar assistant composed of:
 | `src/model/calendar_projection.rs` | Projects real backend `&[CalendarEvent]` blocks and unfinished `&[Task]` deadline lines (`DeadlineMarker`) onto `CalendarSpec` for Daily, Weekly, and Monthly views. |
 | `src/ui/window.rs` | `AppWindow`: layer-shell overlay (`980×640`, namespace `"kumo"`), single shared `TopBar` + `gtk::Stack`, background `ApiClient` + on-open `ContextFeed` sync, auto-hide suppression during PDF picker, CSS hot-reload. |
 | `src/ui/segmented_toggle.rs` | Reusable pill-shaped `SegmentedToggle<T>` — used for **both** `Chat \| Schedule` and `Daily \| Weekly \| Monthly`. |
-| `src/ui/top_bar.rs` | Single shared top bar (`Chat \| Schedule` toggle on left, editable Kumo Profile & Integrations Settings popover on right) mounted once across both pages. |
+| `src/ui/top_bar.rs` | Single shared top bar (`Chat \| Schedule` toggle on left, `Settings` toggle button on right) mounted once across all pages. |
+| `src/ui/settings_page.rs` | Full 2-column Settings view: custom system prompt context, personality/priorities, rolling context window & LLM controls, Clear Chat, and all 10 live backend gate/priority weights (`Save & Recalculate` / `Reset Defaults`). |
 | `src/ui/logo.rs` | `KumoLogo`: fixed-size `DrawingArea` rendering `kumo-logo.png` with Cairo `Filter::Nearest` so pixel art stays sharp without inflating parent grids. |
 | `src/ui/proposal_card.rs` | Reusable `ProposalCard` supporting Task, Schedule Event, and Delete Event cards with Accept/Add and Cancel buttons. |
 | `src/ui/proposal_queue.rs` | Scrollable session-only `ProposalQueue` (`push`, `set_busy`, `remove`) managing `ProposalCard` items and count badge. |
@@ -81,18 +83,20 @@ Kumo is a Waybar-integrated AI task & calendar assistant composed of:
 | `internal/model/user.go` | `User` and `CreateUserInput`. |
 | `internal/model/task.go` | `Task` (`user_id`, `title`, `description`, `category`, `deadline`, `enjoyment` 1–10, `priority` 1–10, `work_time_hours` `> 0`, `finished` initialized `false`), `CreateTaskInput`, `UpdateTaskInput`. |
 | `internal/model/calendar_event.go` | `CalendarEvent` (`user_id`, `title`, `category`, `start_time`, `end_time`, `priority` 1–3), `CreateEventInput`, `UpdateEventInput`. |
-| `internal/db/db.go` & `internal/db/migrations/` | `pgxpool` connection helper + embedded PostgreSQL schema (`001_init.sql`, `002_work_time_hours.sql`, `003_task_description.sql`). |
+| `internal/model/weights.go` | `UserWeights` (all 10 gate & priority tuning weights) with finiteness and positive-divisor validation. |
+| `internal/db/db.go` & `internal/db/migrations/` | `pgxpool` connection helper + embedded PostgreSQL schema (`001_init.sql`, `002_work_time_hours.sql`, `003_task_description.sql`, `004_user_weights.sql`). |
 | `internal/store/store.go` | `PostgresStore`, sentinel errors (`ErrNotFound`, `ErrConflict`), pgx error mapping. |
 | `internal/store/user_store.go` | `CreateUser`, `GetUser`, `ListUsers`, `DeleteUser`. |
 | `internal/store/task_store.go` | `GetUserTasks`, `GetUserTasksInRange`, `GetTask`, `AddTask`, `DeleteTask`, `UpdateTask` + single-attribute DRY wrappers (`UpdateTaskTitle`, `UpdateTaskCategory`, `UpdateTaskDeadline`, `UpdateTaskEnjoyment`, `UpdateTaskPriority`, `UpdateTaskWorkTime`, `UpdateTaskFinished`). |
 | `internal/store/event_store.go` | `GetUserEvents`, `GetUserEventsInRange`, `GetEvent`, `AddEvent`, `DeleteEvent`, `UpdateEvent` + single-attribute DRY wrappers (`UpdateEventTitle`, `UpdateEventCategory`, `UpdateEventStart`, `UpdateEventEnd`, `UpdateEventPriority`). |
+| `internal/store/weights_store.go` | `GetUserWeights`, `UpsertUserWeights`, `ResetUserWeights` for per-user persisted gate & priority weights. |
 | `internal/tasklist/constants.go` | Gate & priority constants (`ImportanceWeight`, `TimeOfWorkWeight`, `DeadlineWeight`, `ThreshWork`, `ImportanceExponent`, `PressureComponent`, `DeadlineBuffer`, `EnjoymentWeight`, `SlackDeadlineWeight`, `DeadlineCap`) and `GateWeights` / `PriorityWeights`. |
 | `internal/tasklist/router.go` | `Router`, `GateScore`, `WorkPriorityScore`, `SlackPriorityScore`, `Classify`, `Route`, `TopTasks` (top 3: work first, slack backfill), `ScoredTask`, `TaskLists`, `TopTasksPayload`, and optional `PriorityFunc` overrides. |
 | `internal/tasklist/manager.go` | Thread-safe per-user `Manager` (`Refresh`, `Get`, `Invalidate`) keeping each user's work & slack lists synchronized whenever tasks change. |
 | `internal/tasklist/scheduler.go` | Hourly (`:00`) recalculation loop (`StartHourlyRecalculation`, `RecalculateAllUsers`) refreshing all users and pushing updates to WebSocket clients. |
 | `internal/ws/conn.go` & `hub.go` | Zero-dependency RFC 6455 WebSocket server & multiplexed per-topic/per-user `Hub` broadcasting live `TopTasksPayload` (`/ws/top-tasks`) and `EventsPayload` (`/ws/events`) frames. |
-| `internal/httpapi/respond.go` & `router.go` | Shared DRY JSON/error/path-ID helpers, `Store` interface, and stdlib `http.ServeMux` REST & WS router (`/health`, `/api/users/...`, `/api/users/{userID}/task-lists/{work,slack,top}`, `/ws/{top-tasks,events}`, `/ws/users/{userID}/{top-tasks,events}`). |
-| `internal/httpapi/{user,task,task_list,event,ws}_handler.go` | REST handlers (auto-refreshing + WS broadcasting on task & event mutations) and shared WebSocket upgrade handlers. |
+| `internal/httpapi/respond.go` & `router.go` | Shared DRY JSON/error/path-ID helpers, `Store` interface, and stdlib `http.ServeMux` REST & WS router (`/health`, `/api/users/...`, `/api/users/{userID}/task-lists/{work,slack,top}`, `/api/users/{userID}/weights`, `/ws/{top-tasks,events}`, `/ws/users/{userID}/{top-tasks,events}`). |
+| `internal/httpapi/{user,task,task_list,event,weights,ws}_handler.go` | REST handlers (auto-refreshing + WS broadcasting on task, event, and weight mutations) and shared WebSocket upgrade handlers. |
 
 ---
 

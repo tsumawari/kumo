@@ -78,8 +78,8 @@ window.kumo * {
   padding: 4px 22px;
 }
 
-/* Settings button (top right placeholder) */
-.settings-btn > button {
+/* Settings toggle button (top right) */
+.settings-toggle-btn {
   min-width: 38px;
   min-height: 38px;
   padding: 0;
@@ -88,51 +88,120 @@ window.kumo * {
   background-color: alpha(@k-cloud, 0.24);
   color: @k-cloud;
   box-shadow: none;
-  transition: background-color 150ms ease;
+  transition: background-color 150ms ease, color 150ms ease;
 }
 
-.settings-btn > button:hover,
-.settings-btn > button:checked {
+.settings-toggle-btn:hover {
   background-color: alpha(@k-cloud, 0.42);
 }
 
-popover.settings-popover > contents {
-  padding: 12px 14px;
-  border-radius: 16px;
-  background-color: rgba(255, 255, 255, 0.96);
-  border: 1px solid alpha(@k-deep, 0.25);
-  color: @k-ink;
+.settings-toggle-btn:checked {
+  background-color: @k-cloud;
+  color: @k-deep;
 }
 
-.settings-title {
-  font-size: 14px;
+/* ── Full Settings page ─────────────────────────────────────────────────── */
+.settings-page {
+  padding: 2px 4px 6px 2px;
+}
+
+.settings-card {
+  padding: 12px 14px;
+  border-radius: 18px;
+  background-color: alpha(@k-cloud, 0.24);
+  border: 1.5px solid alpha(@k-cloud, 0.65);
+}
+
+.settings-card-title {
+  font-size: 13.5px;
   font-weight: 700;
   color: @k-ink;
+  text-shadow: none;
 }
 
-.settings-note {
-  font-size: 12.5px;
+.settings-caption {
+  font-size: 11.5px;
+  color: alpha(@k-ink, 0.78);
+  text-shadow: none;
+}
+
+.settings-formula {
+  font-family: "JetBrainsMono Nerd Font Propo", monospace;
+  font-size: 10.5px;
   color: alpha(@k-ink, 0.72);
+  padding: 3px 8px;
+  border-radius: 8px;
+  background-color: alpha(@k-cloud, 0.42);
+  text-shadow: none;
 }
 
-.settings-bio-scroll {
-  border-radius: 10px;
-  border: 1px solid alpha(@k-deep, 0.30);
-  background-color: rgba(240, 247, 253, 0.9);
-  padding: 6px;
+.settings-textarea-scroll {
+  border-radius: 12px;
+  border: 1px solid alpha(@k-cloud, 0.80);
+  background-color: alpha(@k-cloud, 0.78);
+  padding: 6px 8px;
 }
 
-textview.settings-bio,
-textview.settings-bio > text {
+textview.settings-textarea,
+textview.settings-textarea > text {
   background: transparent;
+  color: @k-ink;
+  caret-color: @k-ink;
+  font-size: 12.5px;
+}
+
+.settings-row-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: @k-ink;
+  text-shadow: none;
+}
+
+spinbutton.settings-spin {
+  min-height: 26px;
+  border-radius: 10px;
+  border: 1px solid alpha(@k-cloud, 0.85);
+  background-color: alpha(@k-cloud, 0.85);
   color: @k-ink;
   font-size: 12.5px;
 }
 
-.settings-status,
-.settings-integrations {
+spinbutton.settings-spin > text {
+  color: @k-ink;
+  min-width: 54px;
+}
+
+.settings-integrations-card {
+  margin-top: 4px;
+  padding: 6px 9px;
+  border-radius: 10px;
+  background-color: alpha(@k-cloud, 0.40);
   font-size: 11px;
-  color: alpha(@k-ink, 0.65);
+  color: alpha(@k-ink, 0.76);
+  text-shadow: none;
+}
+
+.settings-feedback {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: @k-ink;
+  text-shadow: none;
+}
+
+.settings-secondary-btn {
+  min-height: 28px;
+  padding: 3px 12px;
+  border-radius: 999px;
+  border: 1.5px solid alpha(@k-cloud, 0.85);
+  background-color: alpha(@k-cloud, 0.30);
+  color: @k-ink;
+  font-size: 12.5px;
+  font-weight: 700;
+  box-shadow: none;
+}
+
+.settings-secondary-btn:hover {
+  background-color: alpha(@k-cloud, 0.55);
 }
 
 /* ── Custom scrollbars ──────────────────────────────────────────────────── */

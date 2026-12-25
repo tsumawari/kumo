@@ -204,7 +204,7 @@ impl LlmClient {
         messages: &[ChatTurnMessage],
         tools: Option<&[Value]>,
     ) -> Result<ChatTurnMessage, String> {
-        let mut resp = self.send_request(messages, tools, false)?;
+        let mut resp = self.send_request(messages, tools, false, 0.4, 1024)?;
         let parsed: ChatCompletionResponse = resp
             .body_mut()
             .read_json()
@@ -224,12 +224,14 @@ impl LlmClient {
         &self,
         messages: &[ChatTurnMessage],
         tools: Option<&[Value]>,
+        temperature: f32,
+        max_tokens: u32,
         on_delta: F,
     ) -> Result<ChatTurnMessage, String>
     where
         F: FnMut(&str),
     {
-        let mut resp = self.send_request(messages, tools, true)?;
+        let mut resp = self.send_request(messages, tools, true, temperature, max_tokens)?;
         let reader = resp.body_mut().as_reader();
         parse_sse_stream(reader, on_delta)
     }
@@ -239,6 +241,8 @@ impl LlmClient {
         messages: &[ChatTurnMessage],
         tools: Option<&[Value]>,
         stream: bool,
+        temperature: f32,
+        max_tokens: u32,
     ) -> Result<ureq::http::Response<ureq::Body>, String> {
         let url = format!("{}/chat/completions", self.base_url);
         let payload = ChatCompletionRequest {
@@ -246,9 +250,9 @@ impl LlmClient {
             messages,
             tools,
             stream,
-            temperature: 0.4,
+            temperature,
             top_p: 0.95,
-            max_tokens: 1024,
+            max_tokens,
             reasoning_effort: "none",
         };
 

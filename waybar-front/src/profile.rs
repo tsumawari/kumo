@@ -1,16 +1,62 @@
-//! Persisted user profile (personality & priority preferences) for Kumo.
+//! Persisted Kumo user settings & profile (`~/.config/kumo/profile.json`).
 //!
-//! Stored at `~/.config/kumo/profile.json` (override via `KUMO_PROFILE_PATH`).
-//! Fed into Kumo's system prompt so it can infer task `priority`, `enjoyment`,
-//! and `category` from how the user describes their personality and priorities.
+//! Stores:
+//! - `description`: user personality & priorities (helps Kumo infer task priority/enjoyment)
+//! - `system_prompt_extra`: custom extra instructions/context appended to Kumo's system prompt
+//! - `context_past_days` / `context_future_days`: rolling window for Beeper, Gmail, tasks & events
+//! - `auto_sync_on_open`: whether opening Kumo auto-scans recent Beeper/Gmail messages
+//! - `temperature` / `max_tokens`: LLM generation settings passed to Basalt
 
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::PathBuf;
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+fn default_past_days() -> i32 {
+    3
+}
+fn default_future_days() -> i32 {
+    14
+}
+fn default_auto_sync() -> bool {
+    true
+}
+fn default_temperature() -> f32 {
+    0.4
+}
+fn default_max_tokens() -> u32 {
+    1024
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct UserProfile {
+    #[serde(default)]
     pub description: String,
+    #[serde(default)]
+    pub system_prompt_extra: String,
+    #[serde(default = "default_past_days")]
+    pub context_past_days: i32,
+    #[serde(default = "default_future_days")]
+    pub context_future_days: i32,
+    #[serde(default = "default_auto_sync")]
+    pub auto_sync_on_open: bool,
+    #[serde(default = "default_temperature")]
+    pub temperature: f32,
+    #[serde(default = "default_max_tokens")]
+    pub max_tokens: u32,
+}
+
+impl Default for UserProfile {
+    fn default() -> Self {
+        Self {
+            description: String::new(),
+            system_prompt_extra: String::new(),
+            context_past_days: default_past_days(),
+            context_future_days: default_future_days(),
+            auto_sync_on_open: default_auto_sync(),
+            temperature: default_temperature(),
+            max_tokens: default_max_tokens(),
+        }
+    }
 }
 
 impl UserProfile {

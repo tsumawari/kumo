@@ -7,6 +7,7 @@ pub mod client;
 pub mod events;
 pub mod tasks;
 pub mod users;
+pub mod weights;
 
 #[cfg(test)]
 mod tests;
@@ -19,3 +20,5 @@ pub use events::{CreateEventRequest, EventPatch};
 pub use tasks::{CreateTaskRequest, TaskPatch};
 #[allow(unused_imports)]
 pub use users::CreateUserRequest;
+#[allow(unused_imports)]
+pub use weights::UserWeights;

@@ -75,8 +75,13 @@ impl KumoAgent {
         messages.extend_from_slice(history);
         messages.push(user_msg.clone());
 
-        let (reply, proposals, loop_messages) =
-            self.drive_tool_loop(&mut messages, api, user_id, &mut on_event)?;
+        let (reply, proposals, loop_messages) = self.drive_tool_loop(
+            &mut messages,
+            profile,
+            api,
+            user_id,
+            &mut on_event,
+        )?;
 
         let mut appended_history = Vec::with_capacity(1 + loop_messages.len());
         appended_history.push(user_msg);
@@ -117,7 +122,8 @@ impl KumoAgent {
             ChatTurnMessage::user(prompt),
         ];
 
-        let (reply, proposals, _) = self.drive_tool_loop(&mut messages, api, user_id, &mut |_| {})?;
+        let (reply, proposals, _) =
+            self.drive_tool_loop(&mut messages, profile, api, user_id, &mut |_| {})?;
         Ok(AgentOutcome {
             reply,
             proposals,
@@ -128,6 +134,7 @@ impl KumoAgent {
     fn drive_tool_loop<F>(
         &self,
         messages: &mut Vec<ChatTurnMessage>,
+        profile: &UserProfile,
         api: &ApiClient,
         user_id: Option<u64>,
         on_event: &mut F,
@@ -140,9 +147,15 @@ impl KumoAgent {
         let mut produced_messages = Vec::new();
 
         for _round in 0..MAX_TOOL_ROUNDS {
-            let assistant_msg = self.client.complete_streaming(messages, Some(&tools), |delta| {
-                on_event(StreamEvent::Delta(delta.to_string()));
-            })?;
+            let assistant_msg = self.client.complete_streaming(
+                messages,
+                Some(&tools),
+                profile.temperature,
+                profile.max_tokens,
+                |delta| {
+                    on_event(StreamEvent::Delta(delta.to_string()));
+                },
+            )?;
 
             let has_calls = assistant_msg
                 .tool_calls
@@ -221,6 +234,15 @@ pub fn build_system_prompt(profile: &UserProfile, snapshot: Option<&ContextSnaps
         )
     };
 
+    let extra_system_section = if profile.system_prompt_extra.trim().is_empty() {
+        String::new()
+    } else {
+        format!(
+            "\n\nAdditional user system instructions & context:\n{}",
+            profile.system_prompt_extra.trim()
+        )
+    };
+
     let calendar_context = match snapshot {
         Some(snap) => {
             let compact = serde_json::json!({
@@ -258,6 +280,6 @@ pub fn build_system_prompt(profile: &UserProfile, snapshot: Option<&ContextSnaps
             - Calling `delete_calendar_event(event_id)` queues a Delete confirmation card in the Pending Queue.\n\
          5. For showing the user's schedule, use `list_calendar_events` (read-only) and present calendar events and upcoming task deadlines cleanly.\n\
          6. ALWAYS call `add_time` whenever you need to compute, shift, or time any date/time (e.g. \"in 3 days\", \"in 2 months\", \"next week\", adding a duration to `start_time` to get `end_time`, or moving a deadline). Never do date/time arithmetic in your head.\n\
-         7. Keep replies friendly, brief, and clear.{calendar_context}"
+         7. Keep replies friendly, brief, and clear.{extra_system_section}{calendar_context}"
     )
 }

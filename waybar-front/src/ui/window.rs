@@ -21,6 +21,7 @@ use crate::model::Page;
 use crate::profile::UserProfile;
 use crate::ui::chat_page::ChatPage;
 use crate::ui::schedule_page::SchedulePage;
+use crate::ui::settings_page::SettingsPage;
 use crate::ui::top_bar::TopBar;
 
 const WINDOW_WIDTH: i32 = 980;
@@ -33,6 +34,7 @@ pub struct AppWindow {
     active_user_id: Rc<Cell<Option<u64>>>,
     chat_page: Rc<ChatPage>,
     schedule_page: Rc<SchedulePage>,
+    _settings_page: Rc<SettingsPage>,
     _top_bar: TopBar,
     hidden_at: Cell<Option<Instant>>,
     suppress_autohide: Rc<Cell<bool>>,
@@ -99,26 +101,60 @@ impl AppWindow {
             },
         );
 
-        stack.add_named(chat_page.widget(), Some(Page::Chat.stack_name()));
-        stack.add_named(schedule_page.widget(), Some(Page::Schedule.stack_name()));
-        stack.set_visible_child_name(Page::Chat.stack_name());
-
         let integrations_status = format!(
-            "LLM: {}\n{}",
+            "Backend: {} · LLM: {}\nSources: {}",
+            api.base_url(),
             agent.endpoint_summary(),
             ContextFeed::from_env().status_summary()
         );
 
-        // One shared TopBar instance used for both Chat and Schedule pages
+        let settings_page = SettingsPage::new(
+            api.clone(),
+            active_user_id.clone(),
+            profile.clone(),
+            integrations_status,
+            {
+                let chat = chat_page.clone();
+                move || chat.clear_history()
+            },
+        );
+
+        stack.add_named(chat_page.widget(), Some(Page::Chat.stack_name()));
+        stack.add_named(schedule_page.widget(), Some(Page::Schedule.stack_name()));
+        stack.add_named(settings_page.widget(), Some("settings"));
+        stack.set_visible_child_name(Page::Chat.stack_name());
+
+        let active_page = Rc::new(Cell::new(Page::Chat));
+
+        // One shared TopBar instance used for Chat, Schedule, and Settings
         let top_bar = {
-            let stack = stack.clone();
+            let stack_for_page = stack.clone();
             let trigger = trigger_refresh.clone();
-            TopBar::new(Page::Chat, profile, integrations_status, move |page| {
-                stack.set_visible_child_name(page.stack_name());
-                if page == Page::Schedule {
-                    trigger();
-                }
-            })
+            let active_page_for_tab = active_page.clone();
+
+            let stack_for_settings = stack.clone();
+            let active_page_for_settings = active_page.clone();
+            let settings_ref = settings_page.clone();
+
+            TopBar::new(
+                Page::Chat,
+                move |page| {
+                    active_page_for_tab.set(page);
+                    stack_for_page.set_visible_child_name(page.stack_name());
+                    if page == Page::Schedule {
+                        trigger();
+                    }
+                },
+                move |open| {
+                    if open {
+                        settings_ref.load_weights_from_backend();
+                        stack_for_settings.set_visible_child_name("settings");
+                    } else {
+                        stack_for_settings
+                            .set_visible_child_name(active_page_for_settings.get().stack_name());
+                    }
+                },
+            )
         };
 
         card.append(top_bar.widget());
@@ -139,6 +175,7 @@ impl AppWindow {
             active_user_id,
             chat_page,
             schedule_page,
+            _settings_page: settings_page,
             _top_bar: top_bar,
             hidden_at: Cell::new(None),
             suppress_autohide,

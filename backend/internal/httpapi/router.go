@@ -30,6 +30,10 @@ type Store interface {
 	AddEvent(ctx context.Context, userID int64, in model.CreateEventInput) (model.CalendarEvent, error)
 	DeleteEvent(ctx context.Context, userID, eventID int64) error
 	UpdateEvent(ctx context.Context, userID, eventID int64, patch model.UpdateEventInput) (model.CalendarEvent, error)
+
+	GetUserWeights(ctx context.Context, userID int64) (model.UserWeights, error)
+	UpsertUserWeights(ctx context.Context, userID int64, in model.UserWeights) (model.UserWeights, error)
+	ResetUserWeights(ctx context.Context, userID int64) error
 }
 
 // NewRouter registers all Kumo REST and WebSocket endpoints on a standard http.ServeMux.
@@ -75,6 +79,11 @@ func NewRouterWithDeps(s Store, lists *tasklist.Manager, hub *ws.Hub) http.Handl
 	mux.HandleFunc("GET /api/users/{userID}/task-lists/work", h.getWorkList)
 	mux.HandleFunc("GET /api/users/{userID}/task-lists/slack", h.getSlackList)
 	mux.HandleFunc("GET /api/users/{userID}/task-lists/top", h.getTopTasks)
+
+	// Per-user routing & priority weights
+	mux.HandleFunc("GET /api/users/{userID}/weights", h.getUserWeights)
+	mux.HandleFunc("PUT /api/users/{userID}/weights", h.updateUserWeights)
+	mux.HandleFunc("DELETE /api/users/{userID}/weights", h.resetUserWeights)
 
 	// Live WebSocket streams for Waybar, desktop UI, and mobile clients
 	mux.HandleFunc("GET /ws/top-tasks", h.wsDefaultTopTasks)

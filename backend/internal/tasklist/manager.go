@@ -12,6 +12,11 @@ type TaskFetcher interface {
 	GetUserTasks(ctx context.Context, userID int64) ([]model.Task, error)
 }
 
+// WeightsFetcher is optionally implemented by stores that persist per-user weights.
+type WeightsFetcher interface {
+	GetUserWeights(ctx context.Context, userID int64) (model.UserWeights, error)
+}
+
 // Manager maintains each user's routed work list and slack list, recomputing
 // and sorting them whenever a user's task set changes.
 type Manager struct {
@@ -35,14 +40,26 @@ func NewManager(fetcher TaskFetcher, router *Router) *Manager {
 	}
 }
 
-// Refresh reloads userID's tasks from storage, routes them into work and slack
-// lists, sorts both lists, and stores the updated snapshot.
+// Refresh reloads userID's tasks (and any persisted custom weights) from storage,
+// routes them into work and slack lists, sorts both lists, and stores the snapshot.
 func (m *Manager) Refresh(ctx context.Context, userID int64) (TaskLists, error) {
 	tasks, err := m.fetcher.GetUserTasks(ctx, userID)
 	if err != nil {
 		return TaskLists{}, err
 	}
-	routed := m.router.Route(userID, tasks)
+
+	router := m.router
+	if wf, ok := m.fetcher.(WeightsFetcher); ok {
+		if custom, err := wf.GetUserWeights(ctx, userID); err == nil {
+			gw, pw := SplitUserWeights(custom)
+			rCopy := *m.router
+			rCopy.Weights = gw
+			rCopy.PriorityWeights = pw
+			router = &rCopy
+		}
+	}
+
+	routed := router.Route(userID, tasks)
 
 	m.mu.Lock()
 	m.lists[userID] = cloneTaskLists(routed)

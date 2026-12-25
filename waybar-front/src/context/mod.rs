@@ -18,7 +18,9 @@ use serde_json::json;
 use crate::api::ApiClient;
 use crate::model::{CalendarEvent, Task, time};
 
+#[allow(dead_code)]
 pub const CONTEXT_PAST_DAYS: i32 = 3;
+#[allow(dead_code)]
 pub const CONTEXT_FUTURE_DAYS: i32 = 14;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -96,15 +98,21 @@ impl ContextFeed {
         Self { sources }
     }
 
-    /// Collects the full rolling context window ([-30d, +30d] tasks/events and
-    /// past-30d messages/emails) without filtering previously seen IDs.
-    pub fn collect(&self, api: &ApiClient, user_id: u64) -> (ContextSnapshot, Vec<String>) {
+    /// Collects the rolling context window (`[-past_days, +future_days]` tasks/events and
+    /// past `past_days` messages/emails) without filtering previously seen IDs.
+    pub fn collect_window(
+        &self,
+        api: &ApiClient,
+        user_id: u64,
+        past_days: i32,
+        future_days: i32,
+    ) -> (ContextSnapshot, Vec<String>) {
+        let past_days = past_days.clamp(1, 30);
+        let future_days = future_days.clamp(1, 90);
         let now = glib::DateTime::now_utc().expect("UTC time available");
-        let past_30 = now.add_days(-CONTEXT_PAST_DAYS).unwrap_or_else(|_| now.clone());
-        let future_30 = now
-            .add_days(CONTEXT_FUTURE_DAYS)
-            .unwrap_or_else(|_| now.clone());
-        let since_unix = past_30.to_unix();
+        let past_dt = now.add_days(-past_days).unwrap_or_else(|_| now.clone());
+        let future_dt = now.add_days(future_days).unwrap_or_else(|_| now.clone());
+        let since_unix = past_dt.to_unix();
 
         let mut messages = Vec::new();
         let mut warnings = Vec::new();
@@ -120,7 +128,7 @@ impl ContextFeed {
         }
         messages.sort_by(|a, b| b.timestamp.cmp(&a.timestamp));
 
-        let existing_tasks = match api.get_user_tasks_in_range(user_id, &past_30, &future_30) {
+        let existing_tasks = match api.get_user_tasks_in_range(user_id, &past_dt, &future_dt) {
             Ok(tasks) => tasks.iter().map(task_to_context_item).collect(),
             Err(err) => {
                 warnings.push(format!("backend tasks: {err}"));
@@ -128,7 +136,7 @@ impl ContextFeed {
             }
         };
 
-        let existing_events = match api.get_user_events_in_range(user_id, &past_30, &future_30) {
+        let existing_events = match api.get_user_events_in_range(user_id, &past_dt, &future_dt) {
             Ok(events) => events.iter().map(event_to_context_item).collect(),
             Err(err) => {
                 warnings.push(format!("backend events: {err}"));
@@ -138,8 +146,8 @@ impl ContextFeed {
 
         let snapshot = ContextSnapshot {
             generated_at: time::to_rfc3339(&now),
-            window_past_days: CONTEXT_PAST_DAYS,
-            window_future_days: CONTEXT_FUTURE_DAYS,
+            window_past_days: past_days,
+            window_future_days: future_days,
             messages,
             existing_tasks,
             existing_events,
