@@ -8,8 +8,13 @@ import (
 )
 
 func (a *api) syncTaskLists(ctx context.Context, userID int64) {
-	if _, err := a.lists.Refresh(ctx, userID); err != nil {
+	lists, err := a.lists.Refresh(ctx, userID)
+	if err != nil {
 		a.lists.Invalidate(userID)
+		return
+	}
+	if a.hub != nil {
+		a.hub.BroadcastTopTasks(lists)
 	}
 }
 
@@ -57,4 +62,12 @@ func (a *api) getSlackList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, lists.SlackList)
+}
+
+func (a *api) getTopTasks(w http.ResponseWriter, r *http.Request) {
+	lists, ok := a.loadTaskLists(w, r)
+	if !ok {
+		return
+	}
+	writeJSON(w, http.StatusOK, tasklist.TopTasks(lists, tasklist.TopTasksLimit))
 }

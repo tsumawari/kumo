@@ -35,24 +35,26 @@ Kumo is a Waybar-integrated AI task & calendar assistant composed of:
 | `toggle.sh` | Waybar date-pill click script (closes other menus, toggles `kumo-front`). |
 | `style.css` | Sky-blue / cloud-white frosted-glass theme (`rgba(163, 202, 235, 0.50)` + `backdrop-filter: blur(20px)`). Hot-reloaded on every popup open. |
 | `assets/kumo-logo.png` | Trimmed pixel-art cloud logo embedded via `include_bytes!`. |
-| `src/main.rs` | Single-instance `gtk::Application` (`dev.kumo.Front`), `hide` D-Bus action, sets default `GSK_RENDERER=cairo`. |
+| `src/main.rs` | Single-instance `gtk::Application` (`dev.kumo.Front`), `hide` D-Bus action, `bar-daemon` headless WebSocket mode, sets default `GSK_RENDERER=cairo`. |
+| `src/bar_socket.rs` | Headless RFC 6455 WebSocket daemon (`kumo-front bar-daemon`) bridging `/ws/top-tasks` to `$XDG_RUNTIME_DIR/kumo-top-tasks.json` + `pkill -RTMIN+11 waybar`. |
 | `src/demo_data.rs` | Placeholder chat messages, queued `Proposal`s, and offline Daily/Weekly/Monthly calendar fallback. |
-| `src/api/client.rs` | Shared DRY `ApiClient` (`KUMO_API_URL`, default `http://127.0.0.1:8080`), `ApiError`, `is_healthy()`, and JSON/HTTP helpers. |
+| `src/api/client.rs` | Shared DRY `ApiClient` (`KUMO_API_URL`, default `http://127.0.0.1:47821`), `ApiError`, `is_healthy()`, and JSON/HTTP helpers. |
 | `src/api/users.rs` | User API calls: `create_user`, `get_user`, `list_users`, `delete_user`, `ensure_default_user`. |
 | `src/api/tasks.rs` | Task API calls: `get_user_tasks`, `get_user_tasks_in_range`, `get_task`, `add_task`, `delete_task`, `update_task` + DRY single-attribute wrappers (`update_task_{title,category,deadline,enjoyment,priority,work_time,finished}`). |
 | `src/api/events.rs` | Event API calls: `get_user_events`, `get_user_events_in_range`, `get_event`, `add_event`, `delete_event`, `update_event` + DRY single-attribute wrappers (`update_event_{title,category,start,end,priority}`). |
 | `src/profile.rs` | `UserProfile` persisted to `~/.config/kumo/profile.json` (user personality & priority description for Kumo). |
+| `src/secrets.rs` | Plain `KEY=value` secrets loader (`~/.config/kumo/secrets`) called at startup before GTK init so Waybar-launched instances pick up Beeper/Gmail/LLM tokens. |
 | `src/pdf.rs` | `ParsedPdf` PDF-to-text extractor (`pdf-extract`) formatting imported PDFs for silent injection into Kumo's LLM context. |
 | `src/context/mod.rs` | Unified JSON `ContextItem`, `ContextSnapshot`, `ContextSource` trait, and stateless rolling 30-day `ContextFeed`. |
 | `src/context/beeper.rs` | `BeeperSource` querying Beeper Desktop local REST API (`http://127.0.0.1:23373`, Bearer token) for past-30d messages. |
 | `src/context/gmail.rs` | `GmailSource` querying Gmail REST API v1 (`newer_than:30d`, OAuth2 access or refresh token) into the same `ContextItem` schema. |
 | `src/llm/client.rs` | OpenAI-compatible `LlmClient` targeting local Basalt (`http://127.0.0.1:28477/v1`, model `gemma4-26b`, `reasoning_effort: "none"`). |
-| `src/llm/tools.rs` | Kumo's 4 tools (`create_task`, `create_calendar_event`, read-only `list_calendar_events`, `delete_calendar_event`) producing session `Proposal`s (no priority-list tools). |
+| `src/llm/tools.rs` | Kumo's 5 tools (`create_task`, `create_calendar_event`, read-only `list_calendar_events`, `delete_calendar_event`, `add_time` date/time calculator) producing session `Proposal`s (no priority-list tools). |
 | `src/llm/agent.rs` | `KumoAgent` system prompt (user profile + ±30d JSON context + strict non-inference rules for deadlines/work_time/start_time) and multi-round tool-calling loop. |
 | `src/model/mod.rs` | Shared models: `Page`, `Sender`, `ChatMessage`, `Proposal` (`Task` \| `Event` \| `DeleteEvent`), `ProposalKind`, `ScheduleView`, `EventTone`, `CalendarBlock`, `DeadlineMarker`, `CalendarColumn`, `CalendarSpec`, `PeriodCursor`. |
 | `src/model/user.rs` & `time.rs` | `User` domain model and shared `glib::DateTime` ↔ RFC 3339 conversion helpers. |
 | `src/model/rating.rs` | Reusable `BoundedRating<MIN, MAX>` + aliases `Enjoyment` (1–10), `TaskPriority` (1–10), `EventPriority` (1–3). |
-| `src/model/task.rs` | `Task` object: `id`, `user_id`, `title`, `category`, `deadline`, `enjoyment` (1–10), `priority` (1–10), `work_time_hours` (`f64 > 0`), `finished` (always initializes to `false`). |
+| `src/model/task.rs` | `Task` object: `id`, `user_id`, `title`, `description`, `category`, `deadline`, `enjoyment` (1–10), `priority` (1–10), `work_time_hours` (`f64 > 0`), `finished` (always initializes to `false`). |
 | `src/model/calendar_event.rs` | `CalendarEvent` object: `id`, `user_id`, `title`, `category`, `start`, `end` (`end >= start`), `priority` (1–3). |
 | `src/model/calendar_projection.rs` | Projects real backend `&[CalendarEvent]` blocks and unfinished `&[Task]` deadline lines (`DeadlineMarker`) onto `CalendarSpec` for Daily, Weekly, and Monthly views. |
 | `src/ui/window.rs` | `AppWindow`: layer-shell overlay (`980×640`, namespace `"kumo"`), single shared `TopBar` + `gtk::Stack`, background `ApiClient` + on-open `ContextFeed` sync, auto-hide suppression during PDF picker, CSS hot-reload. |
@@ -74,21 +76,23 @@ Kumo is a Waybar-integrated AI task & calendar assistant composed of:
 | `flake.nix` / `dev.sh` | Nix devShell (`go_1_26`, `gopls`, `gotools`) and background runner for `./cmd/server`. |
 | `go.mod` / `go.sum` | Module `github.com/tsumawari/kumo/backend` (`pgx/v5`). |
 | `cmd/server/main.go` | Entrypoint: loads env config, connects to PostgreSQL with retries, runs embedded SQL migrations, serves HTTP API with graceful shutdown. |
-| `internal/config/config.go` | Environment config (`PORT`, `DATABASE_URL`). |
+| `internal/config/config.go` | Environment config (`PORT` default `47821`, `DATABASE_URL`). |
 | `internal/model/validation.go` | Shared DRY validation (`ValidationError`, `ValidateRange`, `ValidateNonEmpty`). |
 | `internal/model/user.go` | `User` and `CreateUserInput`. |
-| `internal/model/task.go` | `Task` (`user_id`, `title`, `category`, `deadline`, `enjoyment` 1–10, `priority` 1–10, `work_time_hours` `> 0`, `finished` initialized `false`), `CreateTaskInput`, `UpdateTaskInput`. |
+| `internal/model/task.go` | `Task` (`user_id`, `title`, `description`, `category`, `deadline`, `enjoyment` 1–10, `priority` 1–10, `work_time_hours` `> 0`, `finished` initialized `false`), `CreateTaskInput`, `UpdateTaskInput`. |
 | `internal/model/calendar_event.go` | `CalendarEvent` (`user_id`, `title`, `category`, `start_time`, `end_time`, `priority` 1–3), `CreateEventInput`, `UpdateEventInput`. |
-| `internal/db/db.go` & `internal/db/migrations/` | `pgxpool` connection helper + embedded PostgreSQL schema (`001_init.sql`: `users`, `tasks`, `calendar_events`; `002_work_time_hours.sql`: idempotent seconds-to-hours migration). |
+| `internal/db/db.go` & `internal/db/migrations/` | `pgxpool` connection helper + embedded PostgreSQL schema (`001_init.sql`, `002_work_time_hours.sql`, `003_task_description.sql`). |
 | `internal/store/store.go` | `PostgresStore`, sentinel errors (`ErrNotFound`, `ErrConflict`), pgx error mapping. |
 | `internal/store/user_store.go` | `CreateUser`, `GetUser`, `ListUsers`, `DeleteUser`. |
 | `internal/store/task_store.go` | `GetUserTasks`, `GetUserTasksInRange`, `GetTask`, `AddTask`, `DeleteTask`, `UpdateTask` + single-attribute DRY wrappers (`UpdateTaskTitle`, `UpdateTaskCategory`, `UpdateTaskDeadline`, `UpdateTaskEnjoyment`, `UpdateTaskPriority`, `UpdateTaskWorkTime`, `UpdateTaskFinished`). |
 | `internal/store/event_store.go` | `GetUserEvents`, `GetUserEventsInRange`, `GetEvent`, `AddEvent`, `DeleteEvent`, `UpdateEvent` + single-attribute DRY wrappers (`UpdateEventTitle`, `UpdateEventCategory`, `UpdateEventStart`, `UpdateEventEnd`, `UpdateEventPriority`). |
 | `internal/tasklist/constants.go` | Gate & priority constants (`ImportanceWeight`, `TimeOfWorkWeight`, `DeadlineWeight`, `ThreshWork`, `ImportanceExponent`, `PressureComponent`, `DeadlineBuffer`, `EnjoymentWeight`, `SlackDeadlineWeight`, `DeadlineCap`) and `GateWeights` / `PriorityWeights`. |
-| `internal/tasklist/router.go` | `Router`, `GateScore`, `WorkPriorityScore`, `SlackPriorityScore`, `Classify`, `Route`, `ScoredTask`, `TaskLists`, and optional `PriorityFunc` overrides splitting unfinished tasks into sorted `work_list` and `slack_list`. |
+| `internal/tasklist/router.go` | `Router`, `GateScore`, `WorkPriorityScore`, `SlackPriorityScore`, `Classify`, `Route`, `TopTasks` (top 3: work first, slack backfill), `ScoredTask`, `TaskLists`, `TopTasksPayload`, and optional `PriorityFunc` overrides. |
 | `internal/tasklist/manager.go` | Thread-safe per-user `Manager` (`Refresh`, `Get`, `Invalidate`) keeping each user's work & slack lists synchronized whenever tasks change. |
-| `internal/httpapi/respond.go` & `router.go` | Shared DRY JSON/error/path-ID helpers, `Store` interface, and stdlib `http.ServeMux` REST router (`/health`, `/api/users/...`, `/api/users/{userID}/task-lists/{work,slack}`). |
-| `internal/httpapi/{user,task,task_list,event}_handler.go` | REST handlers for users, per-user tasks (auto-refreshing work/slack lists on add/update/delete), routed task lists, and per-user calendar events. |
+| `internal/tasklist/scheduler.go` | Hourly (`:00`) recalculation loop (`StartHourlyRecalculation`, `RecalculateAllUsers`) refreshing all users and pushing updates to WebSocket clients. |
+| `internal/ws/conn.go` & `hub.go` | Zero-dependency RFC 6455 WebSocket server & per-user `Hub` broadcasting live `TopTasksPayload` frames to Waybar and mobile clients. |
+| `internal/httpapi/respond.go` & `router.go` | Shared DRY JSON/error/path-ID helpers, `Store` interface, and stdlib `http.ServeMux` REST & WS router (`/health`, `/api/users/...`, `/api/users/{userID}/task-lists/{work,slack,top}`, `/ws/top-tasks`, `/ws/users/{userID}/top-tasks`). |
+| `internal/httpapi/{user,task,task_list,event,ws}_handler.go` | REST handlers (auto-refreshing + WS broadcasting on task add/update/delete) and WebSocket upgrade handlers. |
 
 ---
 

@@ -42,6 +42,7 @@ pub struct Task {
     #[allow(dead_code)]
     pub user_id: u64,
     pub title: String,
+    pub description: String,
     pub category: String,
     pub deadline: glib::DateTime,
     pub enjoyment: Enjoyment,
@@ -94,6 +95,7 @@ impl Task {
             id,
             user_id,
             title: title.into(),
+            description: String::new(),
             category: category.into(),
             deadline,
             enjoyment: Enjoyment::new(enjoyment)?,
@@ -101,6 +103,11 @@ impl Task {
             work_time_hours,
             finished,
         })
+    }
+
+    pub fn with_description(mut self, description: impl Into<String>) -> Self {
+        self.description = description.into();
+        self
     }
 
     #[allow(dead_code)]

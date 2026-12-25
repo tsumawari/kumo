@@ -9,6 +9,7 @@ use crate::model::{Task, time};
 #[derive(Debug, Clone, Serialize)]
 pub struct CreateTaskRequest {
     pub title: String,
+    pub description: String,
     pub category: String,
     pub deadline: String,
     pub enjoyment: u8,
@@ -20,6 +21,7 @@ impl From<&Task> for CreateTaskRequest {
     fn from(t: &Task) -> Self {
         Self {
             title: t.title.clone(),
+            description: t.description.clone(),
             category: t.category.clone(),
             deadline: time::to_rfc3339(&t.deadline),
             enjoyment: t.enjoyment.get(),
@@ -34,6 +36,8 @@ impl From<&Task> for CreateTaskRequest {
 pub struct TaskPatch {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub category: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -53,6 +57,8 @@ struct TaskDto {
     id: u64,
     user_id: u64,
     title: String,
+    #[serde(default)]
+    description: String,
     category: String,
     deadline: String,
     enjoyment: u8,
@@ -77,6 +83,7 @@ impl TryFrom<TaskDto> for Task {
             dto.work_time_hours,
             dto.finished,
         )
+        .map(|t| t.with_description(dto.description))
         .map_err(|e| ApiError::InvalidDomain(e.to_string()))
     }
 }

@@ -290,3 +290,38 @@ func TestManagerCachesAndRefreshesOnChanges(t *testing.T) {
 		t.Fatalf("expected 3 fetcher calls after Invalidate, got %d", fetcher.calls)
 	}
 }
+
+func TestTopTasksWorkFirstThenSlackBackfill(t *testing.T) {
+	lists := TaskLists{
+		UserID: 1,
+		WorkList: []ScoredTask{
+			{Task: model.Task{ID: 1, Title: "W1"}, List: ListWork},
+		},
+		SlackList: []ScoredTask{
+			{Task: model.Task{ID: 2, Title: "S1"}, List: ListSlack},
+			{Task: model.Task{ID: 3, Title: "S2"}, List: ListSlack},
+			{Task: model.Task{ID: 4, Title: "S3"}, List: ListSlack},
+		},
+	}
+
+	top := TopTasks(lists, TopTasksLimit)
+	if len(top.Tasks) != 3 {
+		t.Fatalf("expected 3 top tasks, got %d", len(top.Tasks))
+	}
+	if top.Tasks[0].Task.ID != 1 || top.Tasks[0].List != ListWork ||
+		top.Tasks[1].Task.ID != 2 || top.Tasks[1].List != ListSlack ||
+		top.Tasks[2].Task.ID != 3 || top.Tasks[2].List != ListSlack {
+		t.Fatalf("unexpected top tasks order: %+v", top.Tasks)
+	}
+
+	// When WorkList has >= 3, SlackList is not included.
+	lists.WorkList = append(lists.WorkList,
+		ScoredTask{Task: model.Task{ID: 5, Title: "W2"}, List: ListWork},
+		ScoredTask{Task: model.Task{ID: 6, Title: "W3"}, List: ListWork},
+		ScoredTask{Task: model.Task{ID: 7, Title: "W4"}, List: ListWork},
+	)
+	top = TopTasks(lists, TopTasksLimit)
+	if len(top.Tasks) != 3 || top.Tasks[0].Task.ID != 1 || top.Tasks[1].Task.ID != 5 || top.Tasks[2].Task.ID != 6 {
+		t.Fatalf("expected top 3 from work list only, got %+v", top.Tasks)
+	}
+}

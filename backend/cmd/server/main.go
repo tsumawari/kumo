@@ -13,6 +13,8 @@ import (
 	"github.com/tsumawari/kumo/backend/internal/db"
 	"github.com/tsumawari/kumo/backend/internal/httpapi"
 	"github.com/tsumawari/kumo/backend/internal/store"
+	"github.com/tsumawari/kumo/backend/internal/tasklist"
+	"github.com/tsumawari/kumo/backend/internal/ws"
 )
 
 func main() {
@@ -31,9 +33,15 @@ func main() {
 		log.Fatalf("database migration failed: %v", err)
 	}
 
+	pgStore := store.NewPostgresStore(pool)
+	listsMgr := tasklist.NewManager(pgStore, nil)
+	wsHub := ws.NewHub()
+
+	tasklist.StartHourlyRecalculation(ctx, pgStore.ListUsers, listsMgr, wsHub.BroadcastTopTasks)
+
 	srv := &http.Server{
 		Addr:              ":" + cfg.Port,
-		Handler:           httpapi.NewRouter(store.NewPostgresStore(pool)),
+		Handler:           httpapi.NewRouterWithDeps(pgStore, listsMgr, wsHub),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 

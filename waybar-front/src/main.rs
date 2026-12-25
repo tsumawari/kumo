@@ -5,12 +5,14 @@
 //! - `kumo-front hide`  -> hide the popup if running
 
 mod api;
+mod bar_socket;
 mod context;
 mod demo_data;
 mod llm;
 mod model;
 mod pdf;
 mod profile;
+mod secrets;
 mod ui;
 
 use gtk::prelude::*;
@@ -19,6 +21,17 @@ use gtk::{gio, glib};
 const APP_ID: &str = "dev.kumo.Front";
 
 fn main() -> glib::ExitCode {
+    // Load `~/.config/kumo/secrets` (`KEY=value`) before any threads or GTK start.
+    // SAFETY: single-threaded process startup.
+    unsafe {
+        secrets::load_into_env();
+    }
+
+    let args: Vec<String> = std::env::args().collect();
+    if matches!(args.get(1).map(String::as_str), Some("bar-daemon")) {
+        bar_socket::run_bar_daemon();
+    }
+
     // Use Cairo (wl_shm) by default so GTK4 layer surfaces render reliably
     // across both monitors on hybrid AMD/NVIDIA setups (avoids Vulkan dmabuf blackouts).
     if std::env::var_os("GSK_RENDERER").is_none() {
@@ -30,7 +43,6 @@ fn main() -> glib::ExitCode {
 
     let app = gtk::Application::builder().application_id(APP_ID).build();
 
-    let args: Vec<String> = std::env::args().collect();
     if matches!(args.get(1).map(String::as_str), Some("hide")) {
         if app.register(None::<&gio::Cancellable>).is_ok() && app.is_remote() {
             app.activate_action("hide", None);

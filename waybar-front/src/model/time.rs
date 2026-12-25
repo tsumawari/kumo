@@ -2,9 +2,11 @@
 
 use gtk::glib;
 
-/// Formats a `glib::DateTime` as an RFC 3339 string accepted by Go's `time.Time`.
+/// Formats a `glib::DateTime` as a strict RFC 3339 string (`YYYY-MM-DDTHH:MM:SS±HH:MM`)
+/// accepted by Go's `time.Time` / `time.RFC3339`.
 pub fn to_rfc3339(dt: &glib::DateTime) -> String {
-    dt.format_iso8601()
+    dt.format("%Y-%m-%dT%H:%M:%S%:z")
+        .or_else(|_| dt.format_iso8601())
         .map(|s| s.to_string())
         .unwrap_or_default()
 }

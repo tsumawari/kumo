@@ -7,6 +7,8 @@
 //!                               the schedule and obtain exact `event_id`s
 //! 4. `delete_calendar_event` -> looks up the event by `event_id` and queues a
 //!                               `Proposal::DeleteEvent` (session-only until Accept)
+//! 5. `add_time`              -> deterministic date/time arithmetic (months, days,
+//!                               hours, minutes, seconds) so the LLM never does mental date math
 
 use gtk::glib;
 use serde::Deserialize;
@@ -29,6 +31,10 @@ pub fn tool_definitions() -> Vec<Value> {
                         "title": {
                             "type": "string",
                             "description": "Concise task title"
+                        },
+                        "description": {
+                            "type": "string",
+                            "description": "Optional brief description/details of what needs to be done"
                         },
                         "category": {
                             "type": "string",
@@ -132,12 +138,50 @@ pub fn tool_definitions() -> Vec<Value> {
                 }
             }
         }),
+        json!({
+            "type": "function",
+            "function": {
+                "name": "add_time",
+                "description": "Add (or subtract with negative values) months, days, hours, minutes, and/or seconds to a base date/time. ALWAYS call this tool whenever computing relative dates, shifting deadlines, or calculating end_time from a start_time and duration instead of doing mental date math.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "base_datetime": {
+                            "type": "string",
+                            "description": "Starting ISO 8601 / RFC 3339 date/time. Omit to use the current local date and time."
+                        },
+                        "months": {
+                            "type": "integer",
+                            "description": "Number of months to add (negative to subtract), default 0"
+                        },
+                        "days": {
+                            "type": "integer",
+                            "description": "Number of days to add (negative to subtract), default 0"
+                        },
+                        "hours": {
+                            "type": "integer",
+                            "description": "Number of hours to add (negative to subtract), default 0"
+                        },
+                        "minutes": {
+                            "type": "integer",
+                            "description": "Number of minutes to add (negative to subtract), default 0"
+                        },
+                        "seconds": {
+                            "type": "number",
+                            "description": "Number of seconds to add (negative to subtract), default 0"
+                        }
+                    }
+                }
+            }
+        }),
     ]
 }
 
 #[derive(Deserialize)]
 struct CreateTaskArgs {
     title: String,
+    #[serde(default)]
+    description: String,
     #[serde(default)]
     category: String,
     deadline: String,
@@ -167,6 +211,22 @@ struct DeleteEventArgs {
     event_id: u64,
 }
 
+#[derive(Deserialize)]
+struct AddTimeArgs {
+    #[serde(default)]
+    base_datetime: Option<String>,
+    #[serde(default)]
+    months: i32,
+    #[serde(default)]
+    days: i32,
+    #[serde(default)]
+    hours: i32,
+    #[serde(default)]
+    minutes: i32,
+    #[serde(default)]
+    seconds: f64,
+}
+
 /// Executes a single tool call requested by the LLM.
 /// Returns `(tool_result_json, Option<Proposal>)`.
 pub fn execute_tool(
@@ -180,6 +240,7 @@ pub fn execute_tool(
         "create_calendar_event" => exec_create_event(raw_args),
         "list_calendar_events" => (exec_list_events(raw_args, api, user_id), None),
         "delete_calendar_event" => exec_delete_event(raw_args, api, user_id),
+        "add_time" => (exec_add_time(raw_args), None),
         other => (
             json!({ "error": format!("unknown tool '{other}'") }).to_string(),
             None,
@@ -219,6 +280,7 @@ fn exec_create_task(raw_args: &str) -> (String, Option<Proposal>) {
         args.work_time_hours,
     ) {
         Ok(task) => {
+            let task = task.with_description(args.description.trim());
             let reply = json!({
                 "status": "queued_for_approval",
                 "kind": "task",
@@ -400,6 +462,61 @@ fn exec_delete_event(
     }
 }
 
+fn exec_add_time(raw_args: &str) -> String {
+    let args: AddTimeArgs = match serde_json::from_str(raw_args) {
+        Ok(a) => a,
+        Err(err) => {
+            return json!({ "error": format!("invalid add_time arguments: {err}") }).to_string();
+        }
+    };
+
+    if !args.seconds.is_finite() {
+        return json!({ "error": "seconds must be a finite number" }).to_string();
+    }
+
+    let base = match args
+        .base_datetime
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        Some(raw) => match parse_llm_datetime(raw) {
+            Ok(dt) => dt,
+            Err(err) => return json!({ "error": format!("base_datetime: {err}") }).to_string(),
+        },
+        None => match glib::DateTime::now_local() {
+            Ok(dt) => dt,
+            Err(err) => return json!({ "error": format!("system clock error: {err}") }).to_string(),
+        },
+    };
+
+    let result = match base.add_full(0, args.months, args.days, args.hours, args.minutes, args.seconds)
+    {
+        Ok(dt) => dt,
+        Err(err) => {
+            return json!({ "error": format!("date calculation overflow/error: {err}") })
+                .to_string();
+        }
+    };
+
+    let weekday = result
+        .format("%A")
+        .map(|s| s.to_string())
+        .unwrap_or_default();
+    let readable = result
+        .format("%A, %B %-d, %Y at %H:%M:%S (%z)")
+        .map(|s| s.to_string())
+        .unwrap_or_default();
+
+    json!({
+        "base_datetime": time::to_rfc3339(&base),
+        "result_datetime": time::to_rfc3339(&result),
+        "weekday": weekday,
+        "readable": readable,
+    })
+    .to_string()
+}
+
 /// Parses an RFC 3339 timestamp OR a timezone-less ISO 8601 local timestamp
 /// (e.g. `2026-12-26T14:30:00`) using the system's local timezone.
 pub fn parse_llm_datetime(raw: &str) -> Result<glib::DateTime, String> {
@@ -471,5 +588,46 @@ mod tests {
             }
             _ => panic!("expected Proposal::Event"),
         }
+    }
+
+    #[test]
+    fn add_time_tool_handles_months_days_hours_minutes_seconds() {
+        let args = json!({
+            "base_datetime": "2026-12-24T21:52:00Z",
+            "months": 1,
+            "days": 10,
+            "hours": 3,
+            "minutes": 15,
+            "seconds": 30
+        })
+        .to_string();
+
+        let (res, proposal) =
+            execute_tool("add_time", &args, &ApiClient::new("http://127.0.0.1:1"), None);
+        assert!(proposal.is_none());
+        let val: Value = serde_json::from_str(&res).expect("valid json");
+        let result_str = val["result_datetime"].as_str().expect("result_datetime");
+        let parsed = time::from_rfc3339(result_str).expect("valid RFC3339");
+        let expected = time::from_rfc3339("2027-02-04T01:07:30Z").expect("expected");
+        assert_eq!(parsed.to_unix(), expected.to_unix());
+        // Strict RFC 3339 offset (either Z or ±HH:MM, never bare ±HH)
+        assert!(
+            result_str.ends_with('Z') || result_str.len() >= 25 && result_str.as_bytes()[result_str.len() - 3] == b':',
+            "expected strict RFC3339 offset in {result_str}"
+        );
+    }
+
+    #[test]
+    fn add_time_tool_defaults_to_now_and_supports_negative_offsets() {
+        let (res, proposal) = execute_tool(
+            "add_time",
+            r#"{"days": -2, "hours": 4}"#,
+            &ApiClient::new("http://127.0.0.1:1"),
+            None,
+        );
+        assert!(proposal.is_none());
+        let val: Value = serde_json::from_str(&res).expect("valid json");
+        assert!(val["result_datetime"].as_str().is_some());
+        assert!(val["base_datetime"].as_str().is_some());
     }
 }

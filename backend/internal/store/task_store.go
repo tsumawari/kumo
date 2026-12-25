@@ -9,12 +9,12 @@ import (
 	"github.com/tsumawari/kumo/backend/internal/model"
 )
 
-const taskColumns = `id, user_id, title, category, deadline, enjoyment, priority, work_time_hours, finished, created_at, updated_at`
+const taskColumns = `id, user_id, title, description, category, deadline, enjoyment, priority, work_time_hours, finished, created_at, updated_at`
 
 func scanTask(row pgx.Row) (model.Task, error) {
 	var t model.Task
 	err := row.Scan(
-		&t.ID, &t.UserID, &t.Title, &t.Category, &t.Deadline,
+		&t.ID, &t.UserID, &t.Title, &t.Description, &t.Category, &t.Deadline,
 		&t.Enjoyment, &t.Priority, &t.WorkTimeHours, &t.Finished,
 		&t.CreatedAt, &t.UpdatedAt,
 	)
@@ -76,12 +76,12 @@ func (s *PostgresStore) AddTask(ctx context.Context, userID int64, in model.Crea
 		return model.Task{}, err
 	}
 	const q = `
-		INSERT INTO tasks (user_id, title, category, deadline, enjoyment, priority, work_time_hours, finished)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, FALSE)
+		INSERT INTO tasks (user_id, title, description, category, deadline, enjoyment, priority, work_time_hours, finished)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, FALSE)
 		RETURNING ` + taskColumns
 	return scanTask(s.pool.QueryRow(
 		ctx, q,
-		task.UserID, task.Title, task.Category, task.Deadline,
+		task.UserID, task.Title, task.Description, task.Category, task.Deadline,
 		task.Enjoyment, task.Priority, task.WorkTimeHours,
 	))
 }
@@ -119,18 +119,19 @@ func (s *PostgresStore) UpdateTask(ctx context.Context, userID, taskID int64, pa
 	const updateQ = `
 		UPDATE tasks
 		SET title = $3,
-		    category = $4,
-		    deadline = $5,
-		    enjoyment = $6,
-		    priority = $7,
-		    work_time_hours = $8,
-		    finished = $9,
+		    description = $4,
+		    category = $5,
+		    deadline = $6,
+		    enjoyment = $7,
+		    priority = $8,
+		    work_time_hours = $9,
+		    finished = $10,
 		    updated_at = NOW()
 		WHERE id = $1 AND user_id = $2
 		RETURNING ` + taskColumns
 	updated, err := scanTask(tx.QueryRow(
 		ctx, updateQ,
-		taskID, userID, task.Title, task.Category, task.Deadline,
+		taskID, userID, task.Title, task.Description, task.Category, task.Deadline,
 		task.Enjoyment, task.Priority, task.WorkTimeHours, task.Finished,
 	))
 	if err != nil {
@@ -146,6 +147,10 @@ func (s *PostgresStore) UpdateTask(ctx context.Context, userID, taskID int64, pa
 
 func (s *PostgresStore) UpdateTaskTitle(ctx context.Context, userID, taskID int64, title string) (model.Task, error) {
 	return s.UpdateTask(ctx, userID, taskID, model.UpdateTaskInput{Title: &title})
+}
+
+func (s *PostgresStore) UpdateTaskDescription(ctx context.Context, userID, taskID int64, description string) (model.Task, error) {
+	return s.UpdateTask(ctx, userID, taskID, model.UpdateTaskInput{Description: &description})
 }
 
 func (s *PostgresStore) UpdateTaskCategory(ctx context.Context, userID, taskID int64, category string) (model.Task, error) {

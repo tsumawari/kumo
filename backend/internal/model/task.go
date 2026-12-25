@@ -16,10 +16,11 @@ const (
 // Task represents a user-owned task.
 // Finished always initializes to false (0) on creation.
 type Task struct {
-	ID              int64     `json:"id"`
-	UserID          int64     `json:"user_id"`
-	Title           string    `json:"title"`
-	Category        string    `json:"category"`
+	ID            int64     `json:"id"`
+	UserID        int64     `json:"user_id"`
+	Title         string    `json:"title"`
+	Description   string    `json:"description"`
+	Category      string    `json:"category"`
 	Deadline        time.Time `json:"deadline"`
 	Enjoyment     int       `json:"enjoyment"`
 	Priority      int       `json:"priority"`
@@ -32,6 +33,7 @@ type Task struct {
 // Validate ensures all task invariants hold.
 func (t *Task) Validate() error {
 	t.Title = strings.TrimSpace(t.Title)
+	t.Description = strings.TrimSpace(t.Description)
 	t.Category = strings.TrimSpace(t.Category)
 	if err := ValidateNonEmpty("title", t.Title); err != nil {
 		return err
@@ -53,9 +55,10 @@ func (t *Task) Validate() error {
 
 // CreateTaskInput holds fields for creating a task (finished always starts false).
 type CreateTaskInput struct {
-	Title           string    `json:"title"`
-	Category        string    `json:"category"`
-	Deadline        time.Time `json:"deadline"`
+	Title         string    `json:"title"`
+	Description   string    `json:"description"`
+	Category      string    `json:"category"`
+	Deadline      time.Time `json:"deadline"`
 	Enjoyment     int       `json:"enjoyment"`
 	Priority      int       `json:"priority"`
 	WorkTimeHours float64   `json:"work_time_hours"`
@@ -66,6 +69,7 @@ func (in CreateTaskInput) ToTask(userID int64) (Task, error) {
 	task := Task{
 		UserID:        userID,
 		Title:         in.Title,
+		Description:   in.Description,
 		Category:      in.Category,
 		Deadline:      in.Deadline,
 		Enjoyment:     in.Enjoyment,
@@ -81,9 +85,10 @@ func (in CreateTaskInput) ToTask(userID int64) (Task, error) {
 
 // UpdateTaskInput allows editing any subset of a Task's attributes.
 type UpdateTaskInput struct {
-	Title           *string    `json:"title,omitempty"`
-	Category        *string    `json:"category,omitempty"`
-	Deadline        *time.Time `json:"deadline,omitempty"`
+	Title         *string    `json:"title,omitempty"`
+	Description   *string    `json:"description,omitempty"`
+	Category      *string    `json:"category,omitempty"`
+	Deadline      *time.Time `json:"deadline,omitempty"`
 	Enjoyment     *int       `json:"enjoyment,omitempty"`
 	Priority      *int       `json:"priority,omitempty"`
 	WorkTimeHours *float64   `json:"work_time_hours,omitempty"`
@@ -94,6 +99,9 @@ type UpdateTaskInput struct {
 func (u UpdateTaskInput) Apply(target *Task) error {
 	if u.Title != nil {
 		target.Title = *u.Title
+	}
+	if u.Description != nil {
+		target.Description = *u.Description
 	}
 	if u.Category != nil {
 		target.Category = *u.Category

@@ -18,9 +18,9 @@ WORKDIR /app
 COPY --from=builder /out/kumo-server /app/kumo-server
 
 USER kumo
-EXPOSE 8080
+EXPOSE 47821
 
 HEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=3 \
-  CMD wget -qO- http://127.0.0.1:8080/health || exit 1
+  CMD wget -qO- http://127.0.0.1:47821/health || exit 1
 
 ENTRYPOINT ["/app/kumo-server"]

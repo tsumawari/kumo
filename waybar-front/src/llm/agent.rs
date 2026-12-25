@@ -10,7 +10,7 @@ use crate::llm::tools::{execute_tool, tool_definitions};
 use crate::model::Proposal;
 use crate::profile::UserProfile;
 
-const MAX_TOOL_ROUNDS: usize = 6;
+const MAX_TOOL_ROUNDS: usize = 8;
 
 pub struct AgentOutcome {
     pub reply: String,
@@ -225,6 +225,7 @@ pub fn build_system_prompt(profile: &UserProfile, snapshot: Option<&ContextSnaps
             - If there is any ambiguity about which event to delete, list the matching events and ask the user which one they mean before calling `delete_calendar_event`.\n\
             - Calling `delete_calendar_event(event_id)` queues a Delete confirmation card in the Pending Queue.\n\
          5. For showing the user's schedule, use `list_calendar_events` (read-only) and present calendar events and upcoming task deadlines cleanly.\n\
-         6. Keep replies friendly, brief, and clear.{calendar_context}"
+         6. ALWAYS call `add_time` whenever you need to compute, shift, or time any date/time (e.g. \"in 3 days\", \"in 2 months\", \"next week\", adding a duration to `start_time` to get `end_time`, or moving a deadline). Never do date/time arithmetic in your head.\n\
+         7. Keep replies friendly, brief, and clear.{calendar_context}"
     )
 }

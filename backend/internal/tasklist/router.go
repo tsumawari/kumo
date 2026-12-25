@@ -33,6 +33,44 @@ type TaskLists struct {
 	UpdatedAt time.Time    `json:"updated_at"`
 }
 
+// TopTasksLimit is the default number of headline tasks pushed to Waybar/mobile.
+const TopTasksLimit = 3
+
+// TopTasksPayload is the compact top-N snapshot pushed over REST and WebSocket.
+// Contains up to limit items from WorkList first, filling any remaining slots
+// from SlackList in priority order.
+type TopTasksPayload struct {
+	UserID    int64        `json:"user_id"`
+	Tasks     []ScoredTask `json:"tasks"`
+	UpdatedAt time.Time    `json:"updated_at"`
+}
+
+// TopTasks selects up to limit highest-priority tasks: WorkList items first,
+// backfilling from SlackList when WorkList has fewer than limit tasks.
+func TopTasks(lists TaskLists, limit int) TopTasksPayload {
+	if limit <= 0 {
+		limit = TopTasksLimit
+	}
+	top := make([]ScoredTask, 0, limit)
+	for _, item := range lists.WorkList {
+		if len(top) >= limit {
+			break
+		}
+		top = append(top, item)
+	}
+	for _, item := range lists.SlackList {
+		if len(top) >= limit {
+			break
+		}
+		top = append(top, item)
+	}
+	return TopTasksPayload{
+		UserID:    lists.UserID,
+		Tasks:     top,
+		UpdatedAt: lists.UpdatedAt,
+	}
+}
+
 // PriorityFunc computes the ordering score for a task inside either the work
 // list or the slack list. Higher scores sort earlier in the list.
 type PriorityFunc func(task model.Task, gate float64, now time.Time) float64

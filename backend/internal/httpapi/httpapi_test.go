@@ -1,11 +1,16 @@
 package httpapi
 
 import (
+	"bufio"
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -454,5 +459,105 @@ func TestTasksAndEventsDateRangeFiltering(t *testing.T) {
 	_ = json.Unmarshal(rec.Body.Bytes(), &events)
 	if len(events) != 1 || events[0].Title != "Soon event" {
 		t.Fatalf("expected only Soon event in 30d window, got %+v", events)
+	}
+}
+
+func readServerWSFrame(t *testing.T, r *bufio.Reader) string {
+	t.Helper()
+	var hdr [2]byte
+	if _, err := io.ReadFull(r, hdr[:]); err != nil {
+		t.Fatalf("read ws header: %v", err)
+	}
+	length := uint64(hdr[1] & 0x7F)
+	switch length {
+	case 126:
+		var ext [2]byte
+		_, _ = io.ReadFull(r, ext[:])
+		length = uint64(binary.BigEndian.Uint16(ext[:]))
+	case 127:
+		var ext [8]byte
+		_, _ = io.ReadFull(r, ext[:])
+		length = binary.BigEndian.Uint64(ext[:])
+	}
+	buf := make([]byte, length)
+	if _, err := io.ReadFull(r, buf); err != nil {
+		t.Fatalf("read ws payload: %v", err)
+	}
+	return string(buf)
+}
+
+func TestWebSocketPushesTopTasksOnConnectAndMutations(t *testing.T) {
+	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+	ms := newMemStore()
+	r := tasklist.NewRouter()
+	r.Now = func() time.Time { return now }
+	srv := httptest.NewServer(NewRouterWithTaskLists(ms, tasklist.NewManager(ms, r)))
+	defer srv.Close()
+
+	// Create user 1
+	resp, err := http.Post(srv.URL+"/api/users", "application/json", strings.NewReader(`{"name":"Fabio","email":"fabio@kumo.dev"}`))
+	if err != nil || resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create user failed: err=%v resp=%v", err, resp)
+	}
+	_ = resp.Body.Close()
+
+	// Connect raw WebSocket client to /ws/users/1/top-tasks
+	addr := strings.TrimPrefix(srv.URL, "http://")
+	conn, err := net.DialTimeout("tcp", addr, 2*time.Second)
+	if err != nil {
+		t.Fatalf("dial ws: %v", err)
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(3 * time.Second))
+
+	handshake := "GET /ws/users/1/top-tasks HTTP/1.1\r\n" +
+		"Host: " + addr + "\r\n" +
+		"Upgrade: websocket\r\n" +
+		"Connection: Upgrade\r\n" +
+		"Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n" +
+		"Sec-WebSocket-Version: 13\r\n\r\n"
+	if _, err := conn.Write([]byte(handshake)); err != nil {
+		t.Fatalf("write handshake: %v", err)
+	}
+
+	br := bufio.NewReader(conn)
+	statusLine, err := br.ReadString('\n')
+	if err != nil || !strings.Contains(statusLine, "101") {
+		t.Fatalf("expected 101 Switching Protocols, got %q err=%v", statusLine, err)
+	}
+	for {
+		line, err := br.ReadString('\n')
+		if err != nil {
+			t.Fatalf("read header: %v", err)
+		}
+		if line == "\r\n" {
+			break
+		}
+	}
+
+	// 1. Initial frame should be empty top tasks
+	var payload tasklist.TopTasksPayload
+	if err := json.Unmarshal([]byte(readServerWSFrame(t, br)), &payload); err != nil {
+		t.Fatalf("unmarshal initial frame: %v", err)
+	}
+	if len(payload.Tasks) != 0 {
+		t.Fatalf("expected 0 initial tasks, got %d", len(payload.Tasks))
+	}
+
+	// 2. Adding a work task pushes an immediate WS update
+	body := `{"title":"Finish essay","description":"Write conclusion","category":"School","deadline":"` +
+		now.Add(4*time.Hour).Format(time.RFC3339) + `","enjoyment":4,"priority":9,"work_time_hours":2.0}`
+	resp, err = http.Post(srv.URL+"/api/users/1/tasks", "application/json", strings.NewReader(body))
+	if err != nil || resp.StatusCode != http.StatusCreated {
+		t.Fatalf("add task failed: err=%v resp=%v", err, resp)
+	}
+	_ = resp.Body.Close()
+
+	if err := json.Unmarshal([]byte(readServerWSFrame(t, br)), &payload); err != nil {
+		t.Fatalf("unmarshal pushed frame: %v", err)
+	}
+	if len(payload.Tasks) != 1 || payload.Tasks[0].Task.Title != "Finish essay" ||
+		payload.Tasks[0].Task.Description != "Write conclusion" || payload.Tasks[0].List != tasklist.ListWork {
+		t.Fatalf("unexpected pushed top tasks: %+v", payload.Tasks)
 	}
 }

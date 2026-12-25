@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::fmt;
 use std::time::Duration;
 
-const DEFAULT_API_URL: &str = "http://127.0.0.1:8080";
+const DEFAULT_API_URL: &str = "http://127.0.0.1:47821";
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Debug)]
