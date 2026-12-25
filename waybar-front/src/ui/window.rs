@@ -45,24 +45,37 @@ impl AppWindow {
         let window = gtk::ApplicationWindow::builder()
             .application(app)
             .title("Kumo")
-            .default_width(WINDOW_WIDTH)
-            .default_height(WINDOW_HEIGHT)
-            .resizable(false)
+            .resizable(true)
             .build();
         window.add_css_class("kumo");
 
+        // Full-screen transparent backdrop on Layer::Overlay with Exclusive keyboard
+        // focus so Hyprland's `follow_mouse` never steals focus on hover; only clicking
+        // outside the card, pressing Escape, or toggling from Waybar dismisses Kumo.
         window.init_layer_shell();
         window.set_namespace(Some("kumo"));
         window.set_layer(Layer::Overlay);
         window.set_anchor(Edge::Top, true);
+        window.set_anchor(Edge::Bottom, true);
         window.set_anchor(Edge::Left, true);
-        window.set_margin(Edge::Top, 8);
-        window.set_margin(Edge::Left, 14);
-        window.set_keyboard_mode(KeyboardMode::OnDemand);
+        window.set_anchor(Edge::Right, true);
+        window.set_exclusive_zone(0);
+        window.set_keyboard_mode(KeyboardMode::Exclusive);
+
+        let backdrop = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        backdrop.add_css_class("kumo-backdrop");
+        backdrop.set_hexpand(true);
+        backdrop.set_vexpand(true);
 
         let card = gtk::Box::new(gtk::Orientation::Vertical, 14);
         card.add_css_class("kumo-card");
         card.set_size_request(WINDOW_WIDTH, WINDOW_HEIGHT);
+        card.set_halign(gtk::Align::Start);
+        card.set_valign(gtk::Align::Start);
+        card.set_hexpand(false);
+        card.set_vexpand(false);
+        card.set_margin_top(8);
+        card.set_margin_start(14);
 
         let stack = gtk::Stack::new();
         stack.set_transition_type(gtk::StackTransitionType::Crossfade);
@@ -168,7 +181,8 @@ impl AppWindow {
 
         card.append(top_bar.widget());
         card.append(&stack);
-        window.set_child(Some(&card));
+        backdrop.append(&card);
+        window.set_child(Some(&backdrop));
 
         let css = gtk::CssProvider::new();
         gtk::style_context_add_provider_for_display(
@@ -219,13 +233,15 @@ impl AppWindow {
             });
         }
 
-        // Escape hides the popup
+        // Escape always hides the popup (Capture phase works even inside TextView/SpinButton)
         {
             let keys = gtk::EventControllerKey::new();
+            keys.set_propagation_phase(gtk::PropagationPhase::Capture);
             let w = app_window.clone();
             keys.connect_key_pressed(move |_, key, _, _| {
                 if key == gdk::Key::Escape {
                     w.hide();
+                    w.hidden_at.set(Some(Instant::now()));
                     glib::Propagation::Stop
                 } else {
                     glib::Propagation::Proceed
@@ -234,15 +250,29 @@ impl AppWindow {
             app_window.window.add_controller(keys);
         }
 
-        // Clicking outside hides the popup (paused while native PDF FileDialog is open)
+        // Clicking outside the card on the transparent backdrop hides the popup
+        // (hovering outside does NOT steal focus or close Kumo).
         {
+            let click_outside = gtk::GestureClick::new();
+            click_outside.set_button(0);
             let w = app_window.clone();
-            app_window.window.connect_is_active_notify(move |win| {
-                if !win.is_active() && win.is_visible() && !w.suppress_autohide.get() {
+            let card_ref = card.clone();
+            let backdrop_ref = backdrop.clone();
+            click_outside.connect_pressed(move |_, _, x, y| {
+                if w.suppress_autohide.get() {
+                    return;
+                }
+                let inside_card = card_ref
+                    .compute_bounds(&backdrop_ref)
+                    .is_some_and(|rect| {
+                        rect.contains_point(&gtk::graphene::Point::new(x as f32, y as f32))
+                    });
+                if !inside_card {
                     w.hide();
                     w.hidden_at.set(Some(Instant::now()));
                 }
             });
+            backdrop.add_controller(click_outside);
         }
 
         app_window

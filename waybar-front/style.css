@@ -10,7 +10,8 @@
 @define-color k-cloud     #FFFFFF;
 @define-color k-black     #111418;
 
-window.kumo {
+window.kumo,
+.kumo-backdrop {
   background: transparent;
 }
 
