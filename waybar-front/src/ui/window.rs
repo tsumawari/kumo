@@ -10,9 +10,11 @@ use gtk::{gdk, gio, glib};
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
-use crate::api::ApiClient;
+use crate::api::{ApiClient, events::parse_events_ws_payload};
+use crate::bar_socket;
 use crate::context::ContextFeed;
 use crate::llm::KumoAgent;
 use crate::model::Page;
@@ -142,6 +144,34 @@ impl AppWindow {
             suppress_autohide,
         });
         *self_weak.borrow_mut() = Rc::downgrade(&app_window);
+
+        // Live WebSocket stream for calendar events (`/ws/events`): keeps the
+        // Schedule view updated in real time across desktop and mobile clients.
+        {
+            let (tx, rx) = mpsc::channel::<String>();
+            bar_socket::spawn_ws_stream(
+                "/ws/events",
+                move |raw| {
+                    let _ = tx.send(raw);
+                },
+                || {},
+            );
+
+            let rx = Arc::new(Mutex::new(rx));
+            let schedule = app_window.schedule_page.clone();
+            glib::spawn_future_local(async move {
+                loop {
+                    let rx_clone = rx.clone();
+                    let next = gio::spawn_blocking(move || rx_clone.lock().ok()?.recv().ok()).await;
+                    let Ok(Some(raw)) = next else {
+                        break;
+                    };
+                    if let Some(events) = parse_events_ws_payload(&raw) {
+                        schedule.update_events(events);
+                    }
+                }
+            });
+        }
 
         // Escape hides the popup
         {

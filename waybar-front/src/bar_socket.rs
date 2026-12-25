@@ -29,13 +29,36 @@ pub fn run_bar_daemon() -> ! {
     println!("{{\"text\":\"\"}}");
     let _ = std::io::stdout().flush();
 
+    listen_loop(
+        "/ws/top-tasks",
+        |text| write_state_and_signal(&text),
+        || write_state_and_signal(r#"{"user_id":0,"tasks":[]}"#),
+    )
+}
+
+/// Spawns a background reconnecting WebSocket listener for `ws_suffix`
+/// (e.g. `"/ws/events"`), invoking `on_text` on every incoming text frame.
+pub fn spawn_ws_stream<F, D>(ws_suffix: &'static str, on_text: F, on_disconnect: D)
+where
+    F: Fn(String) + Send + 'static,
+    D: Fn() + Send + 'static,
+{
+    thread::spawn(move || {
+        listen_loop(ws_suffix, on_text, on_disconnect);
+    });
+}
+
+fn listen_loop<F, D>(ws_suffix: &str, on_text: F, on_disconnect: D) -> !
+where
+    F: Fn(String),
+    D: Fn(),
+{
     let (host_port, base_path) = parse_ws_target();
-    let ws_path = format!("{base_path}/ws/top-tasks");
+    let ws_path = format!("{base_path}{ws_suffix}");
 
     loop {
-        if let Err(_err) = listen_once(&host_port, &ws_path) {
-            // Clear stale pills if the backend went offline and retry shortly.
-            write_state_and_signal(r#"{"user_id":0,"tasks":[]}"#);
+        if let Err(_err) = listen_once(&host_port, &ws_path, &on_text) {
+            on_disconnect();
         }
         thread::sleep(RECONNECT_DELAY);
     }
@@ -61,7 +84,7 @@ fn parse_ws_target() -> (String, String) {
     }
 }
 
-fn listen_once(host_port: &str, ws_path: &str) -> Result<(), String> {
+fn listen_once<F: Fn(String)>(host_port: &str, ws_path: &str, on_text: &F) -> Result<(), String> {
     let mut stream = TcpStream::connect(host_port).map_err(|e| format!("connect {host_port}: {e}"))?;
     stream
         .set_read_timeout(Some(Duration::from_secs(90)))
@@ -103,7 +126,7 @@ fn listen_once(host_port: &str, ws_path: &str) -> Result<(), String> {
         match opcode {
             0x1 => {
                 if let Ok(text) = String::from_utf8(payload) {
-                    write_state_and_signal(&text);
+                    on_text(text);
                 }
             }
             0x9 => {

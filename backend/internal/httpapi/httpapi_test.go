@@ -17,6 +17,7 @@ import (
 	"github.com/tsumawari/kumo/backend/internal/model"
 	"github.com/tsumawari/kumo/backend/internal/store"
 	"github.com/tsumawari/kumo/backend/internal/tasklist"
+	"github.com/tsumawari/kumo/backend/internal/ws"
 )
 
 type memStore struct {
@@ -559,5 +560,89 @@ func TestWebSocketPushesTopTasksOnConnectAndMutations(t *testing.T) {
 	if len(payload.Tasks) != 1 || payload.Tasks[0].Task.Title != "Finish essay" ||
 		payload.Tasks[0].Task.Description != "Write conclusion" || payload.Tasks[0].List != tasklist.ListWork {
 		t.Fatalf("unexpected pushed top tasks: %+v", payload.Tasks)
+	}
+}
+
+func TestWebSocketPushesEventsOnConnectAndMutations(t *testing.T) {
+	srv := httptest.NewServer(NewRouter(newMemStore()))
+	defer srv.Close()
+
+	// Create user 1
+	resp, err := http.Post(srv.URL+"/api/users", "application/json", strings.NewReader(`{"name":"Fabio","email":"fabio@kumo.dev"}`))
+	if err != nil || resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create user failed: err=%v resp=%v", err, resp)
+	}
+	_ = resp.Body.Close()
+
+	addr := strings.TrimPrefix(srv.URL, "http://")
+	conn, err := net.DialTimeout("tcp", addr, 2*time.Second)
+	if err != nil {
+		t.Fatalf("dial ws: %v", err)
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(3 * time.Second))
+
+	handshake := "GET /ws/users/1/events HTTP/1.1\r\n" +
+		"Host: " + addr + "\r\n" +
+		"Upgrade: websocket\r\n" +
+		"Connection: Upgrade\r\n" +
+		"Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n" +
+		"Sec-WebSocket-Version: 13\r\n\r\n"
+	if _, err := conn.Write([]byte(handshake)); err != nil {
+		t.Fatalf("write handshake: %v", err)
+	}
+
+	br := bufio.NewReader(conn)
+	statusLine, err := br.ReadString('\n')
+	if err != nil || !strings.Contains(statusLine, "101") {
+		t.Fatalf("expected 101 Switching Protocols, got %q err=%v", statusLine, err)
+	}
+	for {
+		line, err := br.ReadString('\n')
+		if err != nil {
+			t.Fatalf("read header: %v", err)
+		}
+		if line == "\r\n" {
+			break
+		}
+	}
+
+	// 1. Initial snapshot should be empty
+	var payload ws.EventsPayload
+	if err := json.Unmarshal([]byte(readServerWSFrame(t, br)), &payload); err != nil {
+		t.Fatalf("unmarshal initial events frame: %v", err)
+	}
+	if len(payload.Events) != 0 {
+		t.Fatalf("expected 0 initial events, got %d", len(payload.Events))
+	}
+
+	// 2. Adding an event pushes an immediate update
+	evBody := `{"title":"Dentist","category":"Health","start_time":"2026-12-26T14:00:00Z","end_time":"2026-12-26T15:00:00Z","priority":3}`
+	resp, err = http.Post(srv.URL+"/api/users/1/events", "application/json", strings.NewReader(evBody))
+	if err != nil || resp.StatusCode != http.StatusCreated {
+		t.Fatalf("add event failed: err=%v resp=%v", err, resp)
+	}
+	_ = resp.Body.Close()
+
+	if err := json.Unmarshal([]byte(readServerWSFrame(t, br)), &payload); err != nil {
+		t.Fatalf("unmarshal pushed events frame: %v", err)
+	}
+	if len(payload.Events) != 1 || payload.Events[0].Title != "Dentist" {
+		t.Fatalf("unexpected pushed events: %+v", payload.Events)
+	}
+
+	// 3. Deleting the event pushes an empty list
+	req, _ := http.NewRequest(http.MethodDelete, srv.URL+"/api/users/1/events/2", nil)
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil || resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("delete event failed: err=%v resp=%v", err, resp)
+	}
+	_ = resp.Body.Close()
+
+	if err := json.Unmarshal([]byte(readServerWSFrame(t, br)), &payload); err != nil {
+		t.Fatalf("unmarshal post-delete events frame: %v", err)
+	}
+	if len(payload.Events) != 0 {
+		t.Fatalf("expected 0 events after delete, got %d", len(payload.Events))
 	}
 }

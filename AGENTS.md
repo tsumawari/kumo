@@ -36,7 +36,7 @@ Kumo is a Waybar-integrated AI task & calendar assistant composed of:
 | `style.css` | Sky-blue / cloud-white frosted-glass theme (`rgba(163, 202, 235, 0.50)` + `backdrop-filter: blur(20px)`). Hot-reloaded on every popup open. |
 | `assets/kumo-logo.png` | Trimmed pixel-art cloud logo embedded via `include_bytes!`. |
 | `src/main.rs` | Single-instance `gtk::Application` (`dev.kumo.Front`), `hide` D-Bus action, `bar-daemon` headless WebSocket mode, sets default `GSK_RENDERER=cairo`. |
-| `src/bar_socket.rs` | Headless RFC 6455 WebSocket daemon (`kumo-front bar-daemon`) bridging `/ws/top-tasks` to `$XDG_RUNTIME_DIR/kumo-top-tasks.json` + `pkill -RTMIN+11 waybar`. |
+| `src/bar_socket.rs` | Reusable RFC 6455 WebSocket client (`spawn_ws_stream` + `kumo-front bar-daemon`) powering Waybar `/ws/top-tasks` pills and live desktop `/ws/events` schedule updates. |
 | `src/demo_data.rs` | Placeholder chat messages, queued `Proposal`s, and offline Daily/Weekly/Monthly calendar fallback. |
 | `src/api/client.rs` | Shared DRY `ApiClient` (`KUMO_API_URL`, default `http://127.0.0.1:47821`), `ApiError`, `is_healthy()`, and JSON/HTTP helpers. |
 | `src/api/users.rs` | User API calls: `create_user`, `get_user`, `list_users`, `delete_user`, `ensure_default_user`. |
@@ -90,9 +90,9 @@ Kumo is a Waybar-integrated AI task & calendar assistant composed of:
 | `internal/tasklist/router.go` | `Router`, `GateScore`, `WorkPriorityScore`, `SlackPriorityScore`, `Classify`, `Route`, `TopTasks` (top 3: work first, slack backfill), `ScoredTask`, `TaskLists`, `TopTasksPayload`, and optional `PriorityFunc` overrides. |
 | `internal/tasklist/manager.go` | Thread-safe per-user `Manager` (`Refresh`, `Get`, `Invalidate`) keeping each user's work & slack lists synchronized whenever tasks change. |
 | `internal/tasklist/scheduler.go` | Hourly (`:00`) recalculation loop (`StartHourlyRecalculation`, `RecalculateAllUsers`) refreshing all users and pushing updates to WebSocket clients. |
-| `internal/ws/conn.go` & `hub.go` | Zero-dependency RFC 6455 WebSocket server & per-user `Hub` broadcasting live `TopTasksPayload` frames to Waybar and mobile clients. |
-| `internal/httpapi/respond.go` & `router.go` | Shared DRY JSON/error/path-ID helpers, `Store` interface, and stdlib `http.ServeMux` REST & WS router (`/health`, `/api/users/...`, `/api/users/{userID}/task-lists/{work,slack,top}`, `/ws/top-tasks`, `/ws/users/{userID}/top-tasks`). |
-| `internal/httpapi/{user,task,task_list,event,ws}_handler.go` | REST handlers (auto-refreshing + WS broadcasting on task add/update/delete) and WebSocket upgrade handlers. |
+| `internal/ws/conn.go` & `hub.go` | Zero-dependency RFC 6455 WebSocket server & multiplexed per-topic/per-user `Hub` broadcasting live `TopTasksPayload` (`/ws/top-tasks`) and `EventsPayload` (`/ws/events`) frames. |
+| `internal/httpapi/respond.go` & `router.go` | Shared DRY JSON/error/path-ID helpers, `Store` interface, and stdlib `http.ServeMux` REST & WS router (`/health`, `/api/users/...`, `/api/users/{userID}/task-lists/{work,slack,top}`, `/ws/{top-tasks,events}`, `/ws/users/{userID}/{top-tasks,events}`). |
+| `internal/httpapi/{user,task,task_list,event,ws}_handler.go` | REST handlers (auto-refreshing + WS broadcasting on task & event mutations) and shared WebSocket upgrade handlers. |
 
 ---
 

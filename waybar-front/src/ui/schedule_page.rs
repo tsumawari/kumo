@@ -144,6 +144,20 @@ impl SchedulePage {
         *self.backend_data.borrow_mut() = Some((events, tasks));
         (self.refresh)();
     }
+
+    /// Updates only the displayed calendar events (used by live `/ws/events` pushes)
+    /// while preserving any already-loaded task deadline markers.
+    pub fn update_events(&self, events: Vec<CalendarEvent>) {
+        {
+            let mut slot = self.backend_data.borrow_mut();
+            let existing_tasks = slot
+                .as_ref()
+                .map(|(_, tasks)| tasks.clone())
+                .unwrap_or_default();
+            *slot = Some((events, existing_tasks));
+        }
+        (self.refresh)();
+    }
 }
 
 fn nav_button(label: &str, tooltip: &str) -> gtk::Button {

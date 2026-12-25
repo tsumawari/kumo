@@ -76,9 +76,11 @@ func NewRouterWithDeps(s Store, lists *tasklist.Manager, hub *ws.Hub) http.Handl
 	mux.HandleFunc("GET /api/users/{userID}/task-lists/slack", h.getSlackList)
 	mux.HandleFunc("GET /api/users/{userID}/task-lists/top", h.getTopTasks)
 
-	// Live WebSocket streams for Waybar and mobile clients
+	// Live WebSocket streams for Waybar, desktop UI, and mobile clients
 	mux.HandleFunc("GET /ws/top-tasks", h.wsDefaultTopTasks)
 	mux.HandleFunc("GET /ws/users/{userID}/top-tasks", h.wsUserTopTasks)
+	mux.HandleFunc("GET /ws/events", h.wsDefaultEvents)
+	mux.HandleFunc("GET /ws/users/{userID}/events", h.wsUserEvents)
 
 	// User calendar events
 	mux.HandleFunc("GET /api/users/{userID}/events", h.getUserEvents)

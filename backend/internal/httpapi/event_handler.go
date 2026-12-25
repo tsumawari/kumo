@@ -1,10 +1,22 @@
 package httpapi
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/tsumawari/kumo/backend/internal/model"
 )
+
+func (a *api) broadcastEvents(ctx context.Context, userID int64) {
+	if a.hub == nil {
+		return
+	}
+	events, err := a.store.GetUserEvents(ctx, userID)
+	if err != nil {
+		return
+	}
+	a.hub.BroadcastEvents(userID, events)
+}
 
 func (a *api) getUserEvents(w http.ResponseWriter, r *http.Request) {
 	userID, ok := parsePathID(w, r, "userID")
@@ -62,6 +74,7 @@ func (a *api) addEvent(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
+	a.broadcastEvents(r.Context(), userID)
 	writeJSON(w, http.StatusCreated, event)
 }
 
@@ -83,6 +96,7 @@ func (a *api) updateEvent(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
+	a.broadcastEvents(r.Context(), userID)
 	writeJSON(w, http.StatusOK, event)
 }
 
@@ -99,5 +113,6 @@ func (a *api) deleteEvent(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
+	a.broadcastEvents(r.Context(), userID)
 	w.WriteHeader(http.StatusNoContent)
 }

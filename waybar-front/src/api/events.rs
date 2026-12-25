@@ -43,7 +43,7 @@ pub struct EventPatch {
 }
 
 #[derive(Debug, Deserialize)]
-struct EventDto {
+pub(crate) struct EventDto {
     id: u64,
     user_id: u64,
     title: String,
@@ -51,6 +51,23 @@ struct EventDto {
     start_time: String,
     end_time: String,
     priority: u8,
+}
+
+#[derive(Debug, Deserialize)]
+struct EventsWsPayload {
+    #[serde(default)]
+    events: Vec<EventDto>,
+}
+
+/// Decodes a live `/ws/events` JSON frame into domain `CalendarEvent`s.
+pub fn parse_events_ws_payload(raw_json: &str) -> Option<Vec<CalendarEvent>> {
+    let payload: EventsWsPayload = serde_json::from_str(raw_json).ok()?;
+    let events = payload
+        .events
+        .into_iter()
+        .filter_map(|dto| CalendarEvent::try_from(dto).ok())
+        .collect();
+    Some(events)
 }
 
 impl TryFrom<EventDto> for CalendarEvent {
