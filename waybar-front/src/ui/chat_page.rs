@@ -12,10 +12,12 @@ use gtk::prelude::*;
 use gtk::{gdk, gio, glib, pango};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::sync::{Arc, Mutex, mpsc};
+use std::thread;
 
 use crate::api::{ApiClient, CreateEventRequest, CreateTaskRequest};
 use crate::context::{ContextFeed, ContextSnapshot};
-use crate::llm::{ChatTurnMessage, KumoAgent};
+use crate::llm::{ChatTurnMessage, KumoAgent, StreamEvent};
 use crate::model::{ChatMessage, Proposal, Sender};
 use crate::pdf::ParsedPdf;
 use crate::profile::UserProfile;
@@ -563,6 +565,16 @@ impl ChatPage {
         self.refresh_send_sensitivity();
         self.set_status_hint("Kumo is thinking…");
 
+        // Create the live Kumo reply bubble right away so tokens stream directly into it.
+        let reply_label = append_bubble(
+            &self.messages_box,
+            &ChatMessage {
+                sender: Sender::Kumo,
+                body: "…".into(),
+                timestamp: current_hhmm(),
+            },
+        );
+
         let history = self.history.borrow().clone();
         let snapshot = self.latest_snapshot.borrow().clone();
         let profile = self.profile.borrow().clone();
@@ -571,78 +583,98 @@ impl ChatPage {
         let agent = self.agent.clone();
         let page = self.clone();
 
+        let (tx, rx) = mpsc::channel::<StreamEvent>();
+        thread::spawn(move || {
+            let fresh_snapshot = match (snapshot, user_id) {
+                (Some(snap), _) => Some(snap),
+                (None, Some(uid)) => {
+                    let (snap, _) = ContextFeed::from_env().collect(&api, uid);
+                    Some(snap)
+                }
+                (None, None) => None,
+            };
+            let tx_events = tx.clone();
+            let res = agent.run_turn_streaming(
+                &history,
+                &prompt_for_llm,
+                &hidden_pdf_contexts,
+                fresh_snapshot.as_ref(),
+                &profile,
+                &api,
+                user_id,
+                move |ev| {
+                    let _ = tx_events.send(ev);
+                },
+            );
+            let _ = tx.send(StreamEvent::Done(res));
+        });
+
+        let rx = Arc::new(Mutex::new(rx));
         glib::spawn_future_local(async move {
-            let result = gio::spawn_blocking(move || {
-                // Ensure we have the latest ±30d snapshot if none was loaded yet.
-                let fresh_snapshot = match (snapshot, user_id) {
-                    (Some(snap), _) => Some(snap),
-                    (None, Some(uid)) => {
-                        let (snap, _) = ContextFeed::from_env().collect(&api, uid);
-                        Some(snap)
+            let mut streamed = String::new();
+            let mut saw_tool = false;
+
+            loop {
+                let rx_clone = rx.clone();
+                let next = gio::spawn_blocking(move || rx_clone.lock().ok()?.recv().ok()).await;
+                let Ok(Some(ev)) = next else {
+                    page.llm_busy.set(false);
+                    page.refresh_send_sensitivity();
+                    if streamed.trim().is_empty() {
+                        reply_label.set_label("Worker error while waiting for Kumo.");
                     }
-                    (None, None) => None,
+                    page.set_status_hint("LLM worker error");
+                    break;
                 };
-                agent.run_turn(
-                    &history,
-                    &prompt_for_llm,
-                    &hidden_pdf_contexts,
-                    fresh_snapshot.as_ref(),
-                    &profile,
-                    &api,
-                    user_id,
-                )
-            })
-            .await;
 
-            page.llm_busy.set(false);
-            page.refresh_send_sensitivity();
-
-            match result {
-                Ok(Ok(outcome)) => {
-                    page.history
-                        .borrow_mut()
-                        .extend(outcome.appended_history);
-                    for proposal in outcome.proposals {
+                match ev {
+                    StreamEvent::Delta(chunk) => {
+                        if saw_tool && !streamed.is_empty() && !streamed.ends_with('\n') {
+                            streamed.push_str("\n\n");
+                        }
+                        saw_tool = false;
+                        streamed.push_str(&chunk);
+                        reply_label.set_label(streamed.trim_start());
+                        page.set_status_hint("Kumo is replying…");
+                    }
+                    StreamEvent::ToolStatus(status) => {
+                        saw_tool = true;
+                        page.set_status_hint(&status);
+                    }
+                    StreamEvent::Proposal(proposal) => {
                         page.queue.push(proposal);
                     }
-                    append_bubble(
-                        &page.messages_box,
-                        &ChatMessage {
-                            sender: Sender::Kumo,
-                            body: outcome.reply,
-                            timestamp: current_hhmm(),
-                        },
-                    );
-                    page.set_status_hint(&format!("Ready · {}", page.agent.endpoint_summary()));
-                }
-                Ok(Err(err)) => {
-                    append_bubble(
-                        &page.messages_box,
-                        &ChatMessage {
-                            sender: Sender::Kumo,
-                            body: format!("I couldn't reach the LLM server: {err}"),
-                            timestamp: current_hhmm(),
-                        },
-                    );
-                    page.set_status_hint("LLM unreachable — check gemma4-26b-basalt");
-                }
-                Err(_) => {
-                    append_bubble(
-                        &page.messages_box,
-                        &ChatMessage {
-                            sender: Sender::Kumo,
-                            body: "Worker error while waiting for Kumo.".into(),
-                            timestamp: current_hhmm(),
-                        },
-                    );
-                    page.set_status_hint("LLM worker error");
+                    StreamEvent::Done(Ok(outcome)) => {
+                        page.llm_busy.set(false);
+                        page.refresh_send_sensitivity();
+                        page.history
+                            .borrow_mut()
+                            .extend(outcome.appended_history);
+                        if streamed.trim().is_empty() {
+                            reply_label.set_label(&outcome.reply);
+                        } else {
+                            reply_label.set_label(streamed.trim());
+                        }
+                        page.set_status_hint(&format!(
+                            "Ready · {}",
+                            page.agent.endpoint_summary()
+                        ));
+                        break;
+                    }
+                    StreamEvent::Done(Err(err)) => {
+                        page.llm_busy.set(false);
+                        page.refresh_send_sensitivity();
+                        reply_label.set_label(&format!("I couldn't reach the LLM server: {err}"));
+                        page.set_status_hint("LLM unreachable — check gemma4-26b-basalt");
+                        break;
+                    }
                 }
             }
         });
     }
 }
 
-fn append_bubble(container: &gtk::Box, msg: &ChatMessage) {
+fn append_bubble(container: &gtk::Box, msg: &ChatMessage) -> gtk::Label {
     let row = gtk::Box::new(gtk::Orientation::Vertical, 3);
     row.add_css_class("bubble-row");
     row.set_halign(match msg.sender {
@@ -683,6 +715,7 @@ fn append_bubble(container: &gtk::Box, msg: &ChatMessage) {
     row.append(&bubble);
     row.append(&meta);
     container.append(&row);
+    bubble
 }
 
 fn current_hhmm() -> String {

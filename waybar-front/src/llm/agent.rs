@@ -1,5 +1,6 @@
 //! Kumo LLM agent loop: builds system prompt (user profile + ±30-day context),
-//! executes OpenAI-style tool calls, and returns replies + session queue proposals.
+//! streams tokens live via SSE, executes OpenAI-style tool calls, and emits
+//! incremental `StreamEvent`s for the GTK chat UI.
 
 use gtk::glib;
 
@@ -16,6 +17,14 @@ pub struct AgentOutcome {
     pub reply: String,
     pub proposals: Vec<Proposal>,
     pub appended_history: Vec<ChatTurnMessage>,
+}
+
+/// Incremental UI events emitted while `KumoAgent` streams a turn.
+pub enum StreamEvent {
+    Delta(String),
+    ToolStatus(String),
+    Proposal(Proposal),
+    Done(Result<AgentOutcome, String>),
 }
 
 #[derive(Clone)]
@@ -35,8 +44,10 @@ impl KumoAgent {
     }
 
     /// Runs a user chat turn (with optional silently-injected PDF context) through
-    /// the tool-calling loop.
-    pub fn run_turn(
+    /// the streaming tool-calling loop, forwarding token deltas, tool status, and
+    /// queued proposals live to `on_event`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn run_turn_streaming<F>(
         &self,
         history: &[ChatTurnMessage],
         user_text: &str,
@@ -45,7 +56,11 @@ impl KumoAgent {
         profile: &UserProfile,
         api: &ApiClient,
         user_id: Option<u64>,
-    ) -> Result<AgentOutcome, String> {
+        mut on_event: F,
+    ) -> Result<AgentOutcome, String>
+    where
+        F: FnMut(StreamEvent),
+    {
         let mut llm_user_content = String::new();
         for pdf_ctx in hidden_pdf_contexts {
             llm_user_content.push_str(pdf_ctx);
@@ -60,7 +75,8 @@ impl KumoAgent {
         messages.extend_from_slice(history);
         messages.push(user_msg.clone());
 
-        let (reply, proposals, loop_messages) = self.drive_tool_loop(&mut messages, api, user_id)?;
+        let (reply, proposals, loop_messages) =
+            self.drive_tool_loop(&mut messages, api, user_id, &mut on_event)?;
 
         let mut appended_history = Vec::with_capacity(1 + loop_messages.len());
         appended_history.push(user_msg);
@@ -98,7 +114,7 @@ impl KumoAgent {
             ChatTurnMessage::user(prompt),
         ];
 
-        let (reply, proposals, _) = self.drive_tool_loop(&mut messages, api, user_id)?;
+        let (reply, proposals, _) = self.drive_tool_loop(&mut messages, api, user_id, &mut |_| {})?;
         Ok(AgentOutcome {
             reply,
             proposals,
@@ -106,18 +122,24 @@ impl KumoAgent {
         })
     }
 
-    fn drive_tool_loop(
+    fn drive_tool_loop<F>(
         &self,
         messages: &mut Vec<ChatTurnMessage>,
         api: &ApiClient,
         user_id: Option<u64>,
-    ) -> Result<(String, Vec<Proposal>, Vec<ChatTurnMessage>), String> {
+        on_event: &mut F,
+    ) -> Result<(String, Vec<Proposal>, Vec<ChatTurnMessage>), String>
+    where
+        F: FnMut(StreamEvent),
+    {
         let tools = tool_definitions();
         let mut proposals = Vec::new();
         let mut produced_messages = Vec::new();
 
         for _round in 0..MAX_TOOL_ROUNDS {
-            let assistant_msg = self.client.complete(messages, Some(&tools))?;
+            let assistant_msg = self.client.complete_streaming(messages, Some(&tools), |delta| {
+                on_event(StreamEvent::Delta(delta.to_string()));
+            })?;
 
             let has_calls = assistant_msg
                 .tool_calls
@@ -152,9 +174,14 @@ impl KumoAgent {
             produced_messages.push(assistant_msg);
 
             for call in calls {
+                on_event(StreamEvent::ToolStatus(format!(
+                    "Running {}…",
+                    call.function.name
+                )));
                 let (tool_json, maybe_proposal) =
                     execute_tool(&call.function.name, &call.function.arguments, api, user_id);
                 if let Some(p) = maybe_proposal {
+                    on_event(StreamEvent::Proposal(p.clone()));
                     proposals.push(p);
                 }
                 let tool_msg =

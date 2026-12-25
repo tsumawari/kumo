@@ -1,4 +1,6 @@
-//! OpenAI-compatible HTTP client targeting local Basalt (`gemma4-26b`).
+//! OpenAI-compatible HTTP client targeting local Basalt (`gemma4-26b`),
+//! supporting both non-streaming and Server-Sent Events (`stream: true`) responses
+//! including incremental `delta.content` and chunked `delta.tool_calls`.
 //!
 //! Configuration:
 //! - `KUMO_LLM_BASE_URL` (default `http://127.0.0.1:28477/v1`)
@@ -8,7 +10,9 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::BTreeMap;
 use std::fs;
+use std::io::{BufRead, BufReader, Read};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -96,6 +100,7 @@ struct ChatCompletionRequest<'a> {
     messages: &'a [ChatTurnMessage],
     #[serde(skip_serializing_if = "Option::is_none")]
     tools: Option<&'a [Value]>,
+    stream: bool,
     temperature: f32,
     top_p: f32,
     max_tokens: u32,
@@ -110,6 +115,46 @@ pub struct ChatCompletionResponse {
 #[derive(Debug, Deserialize)]
 pub struct ChatChoice {
     pub message: ChatTurnMessage,
+}
+
+#[derive(Debug, Deserialize)]
+struct StreamChunk {
+    #[serde(default)]
+    choices: Vec<StreamChoice>,
+}
+
+#[derive(Debug, Deserialize)]
+struct StreamChoice {
+    #[serde(default)]
+    delta: StreamDelta,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct StreamDelta {
+    #[serde(default)]
+    content: Option<String>,
+    #[serde(default)]
+    tool_calls: Option<Vec<StreamToolCallDelta>>,
+}
+
+#[derive(Debug, Deserialize)]
+struct StreamToolCallDelta {
+    #[serde(default)]
+    index: usize,
+    #[serde(default)]
+    id: Option<String>,
+    #[serde(rename = "type", default)]
+    kind: Option<String>,
+    #[serde(default)]
+    function: Option<StreamToolCallFnDelta>,
+}
+
+#[derive(Debug, Deserialize)]
+struct StreamToolCallFnDelta {
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    arguments: Option<String>,
 }
 
 #[derive(Clone)]
@@ -153,16 +198,54 @@ impl LlmClient {
         format!("{} ({})", self.model, self.base_url)
     }
 
+    #[allow(dead_code)]
     pub fn complete(
         &self,
         messages: &[ChatTurnMessage],
         tools: Option<&[Value]>,
     ) -> Result<ChatTurnMessage, String> {
+        let mut resp = self.send_request(messages, tools, false)?;
+        let parsed: ChatCompletionResponse = resp
+            .body_mut()
+            .read_json()
+            .map_err(|e| format!("invalid LLM JSON response: {e}"))?;
+
+        parsed
+            .choices
+            .into_iter()
+            .next()
+            .map(|c| c.message)
+            .ok_or_else(|| "LLM returned no choices".to_string())
+    }
+
+    /// Streams a chat completion via SSE (`stream: true`), invoking `on_delta`
+    /// for each assistant text token while also assembling any streamed tool calls.
+    pub fn complete_streaming<F>(
+        &self,
+        messages: &[ChatTurnMessage],
+        tools: Option<&[Value]>,
+        on_delta: F,
+    ) -> Result<ChatTurnMessage, String>
+    where
+        F: FnMut(&str),
+    {
+        let mut resp = self.send_request(messages, tools, true)?;
+        let reader = resp.body_mut().as_reader();
+        parse_sse_stream(reader, on_delta)
+    }
+
+    fn send_request(
+        &self,
+        messages: &[ChatTurnMessage],
+        tools: Option<&[Value]>,
+        stream: bool,
+    ) -> Result<ureq::http::Response<ureq::Body>, String> {
         let url = format!("{}/chat/completions", self.base_url);
         let payload = ChatCompletionRequest {
             model: &self.model,
             messages,
             tools,
+            stream,
             temperature: 0.4,
             top_p: 0.95,
             max_tokens: 1024,
@@ -183,19 +266,99 @@ impl LlmClient {
             let body = resp.body_mut().read_to_string().unwrap_or_default();
             return Err(format!("LLM HTTP {status}: {body}"));
         }
-
-        let parsed: ChatCompletionResponse = resp
-            .body_mut()
-            .read_json()
-            .map_err(|e| format!("invalid LLM JSON response: {e}"))?;
-
-        parsed
-            .choices
-            .into_iter()
-            .next()
-            .map(|c| c.message)
-            .ok_or_else(|| "LLM returned no choices".to_string())
+        Ok(resp)
     }
+}
+
+/// Parses an OpenAI-compatible SSE stream into a reconstructed `ChatTurnMessage`,
+/// forwarding incremental text tokens to `on_delta` as they arrive.
+pub fn parse_sse_stream<R: Read, F: FnMut(&str)>(
+    reader: R,
+    mut on_delta: F,
+) -> Result<ChatTurnMessage, String> {
+    let mut buf_reader = BufReader::new(reader);
+    let mut line = String::new();
+    let mut content = String::new();
+    let mut tool_calls_map: BTreeMap<usize, ToolCall> = BTreeMap::new();
+
+    loop {
+        line.clear();
+        let n = buf_reader
+            .read_line(&mut line)
+            .map_err(|e| format!("LLM stream read error: {e}"))?;
+        if n == 0 {
+            break;
+        }
+        let trimmed = line.trim();
+        let Some(data) = trimmed.strip_prefix("data:") else {
+            continue;
+        };
+        let data = data.trim();
+        if data.is_empty() {
+            continue;
+        }
+        if data == "[DONE]" {
+            break;
+        }
+
+        let Ok(chunk) = serde_json::from_str::<StreamChunk>(data) else {
+            continue;
+        };
+        let Some(choice) = chunk.choices.into_iter().next() else {
+            continue;
+        };
+
+        if let Some(text) = choice.delta.content {
+            if !text.is_empty() {
+                content.push_str(&text);
+                on_delta(&text);
+            }
+        }
+
+        if let Some(tc_deltas) = choice.delta.tool_calls {
+            for d in tc_deltas {
+                let entry = tool_calls_map.entry(d.index).or_insert_with(|| ToolCall {
+                    id: format!("call_{}", d.index),
+                    kind: "function".to_string(),
+                    function: ToolCallFunction {
+                        name: String::new(),
+                        arguments: String::new(),
+                    },
+                });
+                if let Some(id) = d.id {
+                    if !id.is_empty() {
+                        entry.id = id;
+                    }
+                }
+                if let Some(kind) = d.kind {
+                    if !kind.is_empty() {
+                        entry.kind = kind;
+                    }
+                }
+                if let Some(func) = d.function {
+                    if let Some(name) = func.name {
+                        entry.function.name.push_str(&name);
+                    }
+                    if let Some(args) = func.arguments {
+                        entry.function.arguments.push_str(&args);
+                    }
+                }
+            }
+        }
+    }
+
+    let tool_calls = if tool_calls_map.is_empty() {
+        None
+    } else {
+        Some(tool_calls_map.into_values().collect())
+    };
+    let final_content = if content.is_empty() {
+        None
+    } else {
+        Some(content)
+    };
+
+    Ok(ChatTurnMessage::assistant(final_content, tool_calls))
 }
 
 fn env_non_empty(key: &str) -> Option<String> {
@@ -216,4 +379,32 @@ fn load_api_key() -> Option<String> {
         .ok()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_sse_stream_with_content_and_tool_calls() {
+        let sse = concat!(
+            "data: {\"choices\":[{\"delta\":{\"content\":\"Hello \"}}]}\n\n",
+            "data: {\"choices\":[{\"delta\":{\"content\":\"Fabio!\"}}]}\n\n",
+            "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"tc_1\",\"type\":\"function\",\"function\":{\"name\":\"add_time\",\"arguments\":\"{\\\"days\\\":\"}}]}}]}\n\n",
+            "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"2}\"}}]}}]}\n\n",
+            "data: [DONE]\n\n",
+        );
+
+        let mut chunks = Vec::new();
+        let msg = parse_sse_stream(sse.as_bytes(), |c| chunks.push(c.to_string()))
+            .expect("parsed SSE");
+
+        assert_eq!(chunks, vec!["Hello ", "Fabio!"]);
+        assert_eq!(msg.content.as_deref(), Some("Hello Fabio!"));
+        let calls = msg.tool_calls.expect("tool calls assembled");
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].id, "tc_1");
+        assert_eq!(calls[0].function.name, "add_time");
+        assert_eq!(calls[0].function.arguments, "{\"days\":2}");
+    }
 }
