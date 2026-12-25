@@ -1,7 +1,6 @@
 //! Domain models shared across Kumo's UI components.
 //!
-//! Kept free of GTK widgets so the next iteration can swap `demo_data` for the
-//! Go backend API without rewriting UI components.
+//! Kept free of GTK widgets so API, LLM, and UI modules share pure domain types.
 
 pub mod calendar_event;
 pub mod calendar_projection;
@@ -176,7 +175,6 @@ pub enum EventTone {
     Sky,
     Deep,
     Mint,
-    Warm,
 }
 
 impl EventTone {
@@ -186,7 +184,6 @@ impl EventTone {
             Self::Sky => ((0.29, 0.64, 0.87, 0.90), (0.12, 0.43, 0.69)),
             Self::Deep => ((0.18, 0.45, 0.74, 0.92), (0.09, 0.25, 0.48)),
             Self::Mint => ((0.24, 0.67, 0.62, 0.88), (0.12, 0.47, 0.43)),
-            Self::Warm => ((0.91, 0.63, 0.28, 0.90), (0.74, 0.44, 0.13)),
         }
     }
 }

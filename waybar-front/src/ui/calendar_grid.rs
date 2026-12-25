@@ -177,7 +177,7 @@ fn draw_calendar(cr: &cairo::Context, width: f64, height: f64, spec: &CalendarSp
         }
     }
 
-    // 2. Column cards, horizontal sub-unit slices, and placeholder event bars
+    // 2. Column cards, horizontal sub-unit slices, and event bars / deadline lines
     for (c_idx, col) in spec.columns.iter().enumerate() {
         let x = grid_left + c_idx as f64 * (col_w + COL_GAP);
         let radius = if compact { 10.0 } else { 14.0 };

@@ -7,7 +7,6 @@
 mod api;
 mod bar_socket;
 mod context;
-mod demo_data;
 mod llm;
 mod model;
 mod pdf;

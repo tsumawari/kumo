@@ -18,7 +18,7 @@ Kumo is a Waybar-integrated AI task & calendar assistant composed of:
 3. **Keep `AGENTS.md` up to date on every change.**
    - Whenever you add, rename, move, or remove a module, reusable component, domain object, or build/run workflow, update this file in the same change.
 4. **Keep domain models decoupled from GTK widgets.**
-   - Put pure domain types and validation in `waybar-front/src/model/`. UI modules in `waybar-front/src/ui/` consume those types; placeholder generators stay isolated in `src/demo_data.rs` so they can be swapped for backend API calls cleanly.
+   - Put pure domain types and validation in `waybar-front/src/model/`. UI modules in `waybar-front/src/ui/` consume those types directly from the live backend API and WebSockets (no mock/demo fallback data).
 5. **Respect system config boundaries.**
    - `~/.config/waybar`, `~/.config/hypr`, and `~/.config/eww` are Home Manager symlinks into `/nix/store`. Do not overwrite them directly without explicit user approval.
 
@@ -37,7 +37,6 @@ Kumo is a Waybar-integrated AI task & calendar assistant composed of:
 | `assets/kumo-logo.png` | Trimmed pixel-art cloud logo embedded via `include_bytes!`. |
 | `src/main.rs` | Single-instance `gtk::Application` (`dev.kumo.Front`), `hide` D-Bus action, `bar-daemon` headless WebSocket mode, sets default `GSK_RENDERER=cairo`. |
 | `src/bar_socket.rs` | Reusable RFC 6455 WebSocket client (`spawn_ws_stream` + `kumo-front bar-daemon`) powering Waybar `/ws/top-tasks` pills and live desktop `/ws/events` schedule updates. |
-| `src/demo_data.rs` | Placeholder chat messages, queued `Proposal`s, and offline Daily/Weekly/Monthly calendar fallback. |
 | `src/api/client.rs` | Shared DRY `ApiClient` (`KUMO_API_URL`, default `http://127.0.0.1:47821`), `ApiError`, `is_healthy()`, and JSON/HTTP helpers. |
 | `src/api/users.rs` | User API calls: `create_user`, `get_user`, `list_users`, `delete_user`, `ensure_default_user`. |
 | `src/api/tasks.rs` | Task API calls: `get_user_tasks`, `get_user_tasks_in_range`, `get_task`, `add_task`, `delete_task`, `update_task` + DRY single-attribute wrappers (`update_task_{title,category,deadline,enjoyment,priority,work_time,finished}`). |
