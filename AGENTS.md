@@ -35,7 +35,7 @@ Kumo is a Waybar-integrated AI task & calendar assistant composed of:
 | `toggle.sh` | Waybar date-pill click script (closes other menus, toggles `kumo-front`). |
 | `style.css` | Sky-blue / cloud-white frosted-glass theme (`rgba(163, 202, 235, 0.50)` + `backdrop-filter: blur(20px)`). Hot-reloaded on every popup open. |
 | `assets/kumo-logo.png` | Trimmed pixel-art cloud logo embedded via `include_bytes!`. |
-| `src/main.rs` | Single-instance `gtk::Application` (`dev.kumo.Front`), `hide` D-Bus action, `bar-daemon` headless WebSocket mode, sets default `GSK_RENDERER=cairo`. |
+| `src/main.rs` | Single-instance `gtk::Application` (`dev.kumo.Front`), `hide` D-Bus action, `bar-daemon` headless WebSocket mode, sets default `GSK_RENDERER=cairo` and `GDK_DEBUG=portals`. |
 | `src/bar_socket.rs` | Reusable RFC 6455 WebSocket client (`spawn_ws_stream` + `kumo-front bar-daemon`) powering Waybar `/ws/top-tasks` pills and live desktop `/ws/events` schedule updates. |
 | `src/api/client.rs` | Shared DRY `ApiClient` (`KUMO_API_URL`, default `http://127.0.0.1:47821`), `ApiError`, `is_healthy()`, and JSON/HTTP helpers. |
 | `src/api/users.rs` | User API calls: `create_user`, `get_user`, `list_users`, `delete_user`, `ensure_default_user`. |

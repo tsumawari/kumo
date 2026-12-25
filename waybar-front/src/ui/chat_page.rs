@@ -481,24 +481,48 @@ impl ChatPage {
 
         let dialog = gtk::FileDialog::builder()
             .title("Import PDF for Kumo")
+            .modal(false)
             .filters(&filters)
             .default_filter(&filter)
             .build();
 
-        let parent = self
+        let window = self
             .root
             .root()
             .and_then(|r| r.downcast::<gtk::Window>().ok());
 
+        // Hide Kumo's Layer::Overlay window while the portal file picker is open
+        // and pass `None` as parent: `gtk4-layer-shell` windows are not xdg_toplevels,
+        // so passing them to `FileDialog::open` breaks Wayland handle export, and
+        // `Layer::Overlay` would otherwise render on top of the picker.
         self.suppress_autohide.set(true);
-        let page = self.clone();
+        if let Some(win) = &window {
+            win.set_visible(false);
+        }
 
-        dialog.open(parent.as_ref(), None::<&gio::Cancellable>, move |res| {
-            page.suppress_autohide.set(false);
-            let Ok(file) = res else {
-                return;
+        let page = self.clone();
+        dialog.open(None::<&gtk::Window>, None::<&gio::Cancellable>, move |res| {
+            if let Some(win) = &window {
+                win.present();
+            }
+            page.focus_input();
+
+            let suppress = page.suppress_autohide.clone();
+            glib::timeout_add_local_once(std::time::Duration::from_millis(300), move || {
+                suppress.set(false);
+            });
+
+            let file = match res {
+                Ok(file) => file,
+                Err(err) => {
+                    if !err.matches(gtk::DialogError::Dismissed) {
+                        page.set_status_hint(&format!("File picker error: {err}"));
+                    }
+                    return;
+                }
             };
             let Some(path) = file.path() else {
+                page.set_status_hint("Selected file has no local path.");
                 return;
             };
 
