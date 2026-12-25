@@ -44,7 +44,7 @@ Kumo is a Waybar-integrated AI task & calendar assistant composed of:
 | `src/model/mod.rs` | Shared models: `Page`, `Sender`, `ChatMessage`, `Proposal` (`Task` \| `Event`), `ProposalKind`, `ScheduleView`, `EventTone`, `CalendarBlock`, `CalendarColumn`, `CalendarSpec`, `PeriodCursor`. |
 | `src/model/user.rs` & `time.rs` | `User` domain model and shared `glib::DateTime` ↔ RFC 3339 conversion helpers. |
 | `src/model/rating.rs` | Reusable `BoundedRating<MIN, MAX>` + aliases `Enjoyment` (1–10), `TaskPriority` (1–10), `EventPriority` (1–3). |
-| `src/model/task.rs` | `Task` object: `id`, `user_id`, `title`, `category`, `deadline`, `enjoyment` (1–10), `priority` (1–10), `work_time`, `finished` (always initializes to `false`). |
+| `src/model/task.rs` | `Task` object: `id`, `user_id`, `title`, `category`, `deadline`, `enjoyment` (1–10), `priority` (1–10), `work_time_hours` (`f64 > 0`), `finished` (always initializes to `false`). |
 | `src/model/calendar_event.rs` | `CalendarEvent` object: `id`, `user_id`, `title`, `category`, `start`, `end` (`end >= start`), `priority` (1–3). |
 | `src/model/calendar_projection.rs` | Projects real backend `&[CalendarEvent]` slices onto `CalendarSpec` for Daily, Weekly, and Monthly views. |
 | `src/ui/window.rs` | `AppWindow`: layer-shell overlay (`980×640`, namespace `"kumo"`), single shared `TopBar` + `gtk::Stack`, background `ApiClient` sync on open/tab-switch, Esc & focus-loss auto-hide, CSS hot-reload. |
@@ -69,9 +69,9 @@ Kumo is a Waybar-integrated AI task & calendar assistant composed of:
 | `internal/config/config.go` | Environment config (`PORT`, `DATABASE_URL`). |
 | `internal/model/validation.go` | Shared DRY validation (`ValidationError`, `ValidateRange`, `ValidateNonEmpty`). |
 | `internal/model/user.go` | `User` and `CreateUserInput`. |
-| `internal/model/task.go` | `Task` (`user_id`, `title`, `category`, `deadline`, `enjoyment` 1–10, `priority` 1–10, `work_time_seconds`, `finished` initialized `false`), `CreateTaskInput`, `UpdateTaskInput`. |
+| `internal/model/task.go` | `Task` (`user_id`, `title`, `category`, `deadline`, `enjoyment` 1–10, `priority` 1–10, `work_time_hours` `> 0`, `finished` initialized `false`), `CreateTaskInput`, `UpdateTaskInput`. |
 | `internal/model/calendar_event.go` | `CalendarEvent` (`user_id`, `title`, `category`, `start_time`, `end_time`, `priority` 1–3), `CreateEventInput`, `UpdateEventInput`. |
-| `internal/db/db.go` & `internal/db/migrations/001_init.sql` | `pgxpool` connection helper + embedded PostgreSQL schema (`users`, `tasks`, `calendar_events` with `user_id` FKs, indexes, CHECK constraints). |
+| `internal/db/db.go` & `internal/db/migrations/` | `pgxpool` connection helper + embedded PostgreSQL schema (`001_init.sql`: `users`, `tasks`, `calendar_events`; `002_work_time_hours.sql`: idempotent seconds-to-hours migration). |
 | `internal/store/store.go` | `PostgresStore`, sentinel errors (`ErrNotFound`, `ErrConflict`), pgx error mapping. |
 | `internal/store/user_store.go` | `CreateUser`, `GetUser`, `ListUsers`, `DeleteUser`. |
 | `internal/store/task_store.go` | `GetUserTasks`, `GetTask`, `AddTask`, `DeleteTask`, `UpdateTask` + single-attribute DRY wrappers (`UpdateTaskTitle`, `UpdateTaskCategory`, `UpdateTaskDeadline`, `UpdateTaskEnjoyment`, `UpdateTaskPriority`, `UpdateTaskWorkTime`, `UpdateTaskFinished`). |

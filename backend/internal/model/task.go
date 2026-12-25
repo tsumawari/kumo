@@ -1,6 +1,7 @@
 package model
 
 import (
+	"math"
 	"strings"
 	"time"
 )
@@ -20,10 +21,10 @@ type Task struct {
 	Title           string    `json:"title"`
 	Category        string    `json:"category"`
 	Deadline        time.Time `json:"deadline"`
-	Enjoyment       int       `json:"enjoyment"`
-	Priority        int       `json:"priority"`
-	WorkTimeSeconds int64     `json:"work_time_seconds"`
-	Finished        bool      `json:"finished"`
+	Enjoyment     int       `json:"enjoyment"`
+	Priority      int       `json:"priority"`
+	WorkTimeHours float64   `json:"work_time_hours"`
+	Finished      bool      `json:"finished"`
 	CreatedAt       time.Time `json:"created_at"`
 	UpdatedAt       time.Time `json:"updated_at"`
 }
@@ -44,8 +45,8 @@ func (t *Task) Validate() error {
 	if err := ValidateRange("priority", t.Priority, TaskPriorityMin, TaskPriorityMax); err != nil {
 		return err
 	}
-	if t.WorkTimeSeconds < 0 {
-		return &ValidationError{Field: "work_time_seconds", Message: "must be >= 0"}
+	if math.IsNaN(t.WorkTimeHours) || math.IsInf(t.WorkTimeHours, 0) || t.WorkTimeHours <= 0 {
+		return &ValidationError{Field: "work_time_hours", Message: "must be > 0"}
 	}
 	return nil
 }
@@ -55,22 +56,22 @@ type CreateTaskInput struct {
 	Title           string    `json:"title"`
 	Category        string    `json:"category"`
 	Deadline        time.Time `json:"deadline"`
-	Enjoyment       int       `json:"enjoyment"`
-	Priority        int       `json:"priority"`
-	WorkTimeSeconds int64     `json:"work_time_seconds"`
+	Enjoyment     int       `json:"enjoyment"`
+	Priority      int       `json:"priority"`
+	WorkTimeHours float64   `json:"work_time_hours"`
 }
 
 // ToTask builds and validates a new unfinished Task for the given user.
 func (in CreateTaskInput) ToTask(userID int64) (Task, error) {
 	task := Task{
-		UserID:          userID,
-		Title:           in.Title,
-		Category:        in.Category,
-		Deadline:        in.Deadline,
-		Enjoyment:       in.Enjoyment,
-		Priority:        in.Priority,
-		WorkTimeSeconds: in.WorkTimeSeconds,
-		Finished:        false,
+		UserID:        userID,
+		Title:         in.Title,
+		Category:      in.Category,
+		Deadline:      in.Deadline,
+		Enjoyment:     in.Enjoyment,
+		Priority:      in.Priority,
+		WorkTimeHours: in.WorkTimeHours,
+		Finished:      false,
 	}
 	if err := task.Validate(); err != nil {
 		return Task{}, err
@@ -83,10 +84,10 @@ type UpdateTaskInput struct {
 	Title           *string    `json:"title,omitempty"`
 	Category        *string    `json:"category,omitempty"`
 	Deadline        *time.Time `json:"deadline,omitempty"`
-	Enjoyment       *int       `json:"enjoyment,omitempty"`
-	Priority        *int       `json:"priority,omitempty"`
-	WorkTimeSeconds *int64     `json:"work_time_seconds,omitempty"`
-	Finished        *bool      `json:"finished,omitempty"`
+	Enjoyment     *int       `json:"enjoyment,omitempty"`
+	Priority      *int       `json:"priority,omitempty"`
+	WorkTimeHours *float64   `json:"work_time_hours,omitempty"`
+	Finished      *bool      `json:"finished,omitempty"`
 }
 
 // Apply merges non-nil patch fields onto an existing Task and validates the result.
@@ -106,8 +107,8 @@ func (u UpdateTaskInput) Apply(target *Task) error {
 	if u.Priority != nil {
 		target.Priority = *u.Priority
 	}
-	if u.WorkTimeSeconds != nil {
-		target.WorkTimeSeconds = *u.WorkTimeSeconds
+	if u.WorkTimeHours != nil {
+		target.WorkTimeHours = *u.WorkTimeHours
 	}
 	if u.Finished != nil {
 		target.Finished = *u.Finished

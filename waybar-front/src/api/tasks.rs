@@ -2,7 +2,6 @@
 
 use gtk::glib;
 use serde::{Deserialize, Serialize};
-use std::time::Duration;
 
 use crate::api::client::{ApiClient, ApiError};
 use crate::model::{Task, time};
@@ -14,7 +13,7 @@ pub struct CreateTaskRequest {
     pub deadline: String,
     pub enjoyment: u8,
     pub priority: u8,
-    pub work_time_seconds: u64,
+    pub work_time_hours: f64,
 }
 
 impl From<&Task> for CreateTaskRequest {
@@ -25,7 +24,7 @@ impl From<&Task> for CreateTaskRequest {
             deadline: time::to_rfc3339(&t.deadline),
             enjoyment: t.enjoyment.get(),
             priority: t.priority.get(),
-            work_time_seconds: t.work_time.as_secs(),
+            work_time_hours: t.work_time_hours,
         }
     }
 }
@@ -44,7 +43,7 @@ pub struct TaskPatch {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub priority: Option<u8>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub work_time_seconds: Option<u64>,
+    pub work_time_hours: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub finished: Option<bool>,
 }
@@ -58,7 +57,7 @@ struct TaskDto {
     deadline: String,
     enjoyment: u8,
     priority: u8,
-    work_time_seconds: u64,
+    work_time_hours: f64,
     finished: bool,
 }
 
@@ -75,7 +74,7 @@ impl TryFrom<TaskDto> for Task {
             deadline,
             dto.enjoyment,
             dto.priority,
-            Duration::from_secs(dto.work_time_seconds),
+            dto.work_time_hours,
             dto.finished,
         )
         .map_err(|e| ApiError::InvalidDomain(e.to_string()))
@@ -205,13 +204,13 @@ impl ApiClient {
         &self,
         user_id: u64,
         task_id: u64,
-        work_time: Duration,
+        work_time_hours: f64,
     ) -> Result<Task, ApiError> {
         self.update_task(
             user_id,
             task_id,
             &TaskPatch {
-                work_time_seconds: Some(work_time.as_secs()),
+                work_time_hours: Some(work_time_hours),
                 ..Default::default()
             },
         )

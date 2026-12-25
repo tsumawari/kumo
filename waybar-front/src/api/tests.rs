@@ -1,7 +1,6 @@
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::thread;
-use std::time::Duration;
 
 use gtk::glib;
 
@@ -81,8 +80,8 @@ fn read_http_request(stream: &mut std::net::TcpStream) -> (String, String, Strin
 
 #[test]
 fn api_client_round_trips_users_tasks_and_events() {
-    let task_json = r#"{"id":10,"user_id":1,"title":"Ship API","category":"Work","deadline":"2026-12-25T18:00:00Z","enjoyment":8,"priority":9,"work_time_seconds":3600,"finished":false}"#;
-    let task_done_json = r#"{"id":10,"user_id":1,"title":"Ship API","category":"Backend","deadline":"2026-12-25T18:00:00Z","enjoyment":9,"priority":10,"work_time_seconds":5400,"finished":true}"#;
+    let task_json = r#"{"id":10,"user_id":1,"title":"Ship API","category":"Work","deadline":"2026-12-25T18:00:00Z","enjoyment":8,"priority":9,"work_time_hours":1.0,"finished":false}"#;
+    let task_done_json = r#"{"id":10,"user_id":1,"title":"Ship API","category":"Backend","deadline":"2026-12-25T18:00:00Z","enjoyment":9,"priority":10,"work_time_hours":1.5,"finished":true}"#;
     let event_json = r#"{"id":20,"user_id":1,"title":"Sync","category":"Work","start_time":"2026-12-24T14:00:00Z","end_time":"2026-12-24T15:30:00Z","priority":2}"#;
     let event_updated_json = r#"{"id":20,"user_id":1,"title":"Design Sync","category":"Product","start_time":"2026-12-24T14:00:00Z","end_time":"2026-12-24T16:00:00Z","priority":3}"#;
     let user_json = r#"{"id":1,"name":"Fabio","email":"fabio@kumo.dev"}"#;
@@ -120,7 +119,7 @@ fn api_client_round_trips_users_tasks_and_events() {
     assert_eq!(client.list_users().expect("list users").len(), 1);
 
     let deadline = glib::DateTime::from_utc(2026, 12, 25, 18, 0, 0.0).unwrap();
-    let sample_task = Task::new(0, "Ship API", "Work", deadline, 8, 9, Duration::from_secs(3600)).unwrap();
+    let sample_task = Task::new(0, "Ship API", "Work", deadline, 8, 9, 1.0).unwrap();
     let created_task = client
         .add_task(1, &CreateTaskRequest::from(&sample_task))
         .expect("add task");

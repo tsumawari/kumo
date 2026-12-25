@@ -9,13 +9,13 @@ import (
 	"github.com/tsumawari/kumo/backend/internal/model"
 )
 
-const taskColumns = `id, user_id, title, category, deadline, enjoyment, priority, work_time_seconds, finished, created_at, updated_at`
+const taskColumns = `id, user_id, title, category, deadline, enjoyment, priority, work_time_hours, finished, created_at, updated_at`
 
 func scanTask(row pgx.Row) (model.Task, error) {
 	var t model.Task
 	err := row.Scan(
 		&t.ID, &t.UserID, &t.Title, &t.Category, &t.Deadline,
-		&t.Enjoyment, &t.Priority, &t.WorkTimeSeconds, &t.Finished,
+		&t.Enjoyment, &t.Priority, &t.WorkTimeHours, &t.Finished,
 		&t.CreatedAt, &t.UpdatedAt,
 	)
 	return t, mapPgError(err)
@@ -57,13 +57,13 @@ func (s *PostgresStore) AddTask(ctx context.Context, userID int64, in model.Crea
 		return model.Task{}, err
 	}
 	const q = `
-		INSERT INTO tasks (user_id, title, category, deadline, enjoyment, priority, work_time_seconds, finished)
+		INSERT INTO tasks (user_id, title, category, deadline, enjoyment, priority, work_time_hours, finished)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, FALSE)
 		RETURNING ` + taskColumns
 	return scanTask(s.pool.QueryRow(
 		ctx, q,
 		task.UserID, task.Title, task.Category, task.Deadline,
-		task.Enjoyment, task.Priority, task.WorkTimeSeconds,
+		task.Enjoyment, task.Priority, task.WorkTimeHours,
 	))
 }
 
@@ -104,7 +104,7 @@ func (s *PostgresStore) UpdateTask(ctx context.Context, userID, taskID int64, pa
 		    deadline = $5,
 		    enjoyment = $6,
 		    priority = $7,
-		    work_time_seconds = $8,
+		    work_time_hours = $8,
 		    finished = $9,
 		    updated_at = NOW()
 		WHERE id = $1 AND user_id = $2
@@ -112,7 +112,7 @@ func (s *PostgresStore) UpdateTask(ctx context.Context, userID, taskID int64, pa
 	updated, err := scanTask(tx.QueryRow(
 		ctx, updateQ,
 		taskID, userID, task.Title, task.Category, task.Deadline,
-		task.Enjoyment, task.Priority, task.WorkTimeSeconds, task.Finished,
+		task.Enjoyment, task.Priority, task.WorkTimeHours, task.Finished,
 	))
 	if err != nil {
 		return model.Task{}, err
@@ -145,8 +145,8 @@ func (s *PostgresStore) UpdateTaskPriority(ctx context.Context, userID, taskID i
 	return s.UpdateTask(ctx, userID, taskID, model.UpdateTaskInput{Priority: &priority})
 }
 
-func (s *PostgresStore) UpdateTaskWorkTime(ctx context.Context, userID, taskID int64, workTimeSeconds int64) (model.Task, error) {
-	return s.UpdateTask(ctx, userID, taskID, model.UpdateTaskInput{WorkTimeSeconds: &workTimeSeconds})
+func (s *PostgresStore) UpdateTaskWorkTime(ctx context.Context, userID, taskID int64, workTimeHours float64) (model.Task, error) {
+	return s.UpdateTask(ctx, userID, taskID, model.UpdateTaskInput{WorkTimeHours: &workTimeHours})
 }
 
 func (s *PostgresStore) UpdateTaskFinished(ctx context.Context, userID, taskID int64, finished bool) (model.Task, error) {

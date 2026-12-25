@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS tasks (
     deadline          TIMESTAMPTZ NOT NULL,
     enjoyment         SMALLINT NOT NULL CHECK (enjoyment BETWEEN 1 AND 10),
     priority          SMALLINT NOT NULL CHECK (priority BETWEEN 1 AND 10),
-    work_time_seconds BIGINT NOT NULL CHECK (work_time_seconds >= 0),
+    work_time_hours   DOUBLE PRECISION NOT NULL CHECK (work_time_hours > 0),
     finished          BOOLEAN NOT NULL DEFAULT FALSE,
     created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()

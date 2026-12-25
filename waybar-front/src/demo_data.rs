@@ -4,7 +4,6 @@
 //! iteration can swap these generators for Go backend API calls directly.
 
 use gtk::glib;
-use std::time::Duration;
 
 use crate::model::{
     CalendarBlock, CalendarColumn, CalendarEvent, CalendarSpec, ChatMessage, EventTone,
@@ -43,7 +42,7 @@ pub fn initial_proposals() -> Vec<Proposal> {
         at_hm(&now, 23, 59),
         6,
         9,
-        Duration::from_secs(90 * 60),
+        1.5,
     )
     .expect("valid demo task");
 
@@ -54,7 +53,7 @@ pub fn initial_proposals() -> Vec<Proposal> {
         at_hm(&tomorrow, 18, 0),
         7,
         6,
-        Duration::from_secs(30 * 60),
+        0.5,
     )
     .expect("valid demo task");
 

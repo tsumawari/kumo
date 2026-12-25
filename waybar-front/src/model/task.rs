@@ -5,13 +5,36 @@
 //! - `deadline`: target completion date/time
 //! - `enjoyment`: enjoyment factor in `1..=10`
 //! - `priority`: importance in `1..=10`
-//! - `work_time`: estimated effort duration
+//! - `work_time_hours`: estimated effort duration in hours (`> 0.0`)
 //! - `finished`: completion state, always initialized to `false` (0)
 
 use gtk::glib;
-use std::time::Duration;
+use std::fmt;
 
 use crate::model::rating::{Enjoyment, OutOfRangeError, TaskPriority};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TaskError {
+    InvalidRating(OutOfRangeError),
+    InvalidWorkTimeHours,
+}
+
+impl fmt::Display for TaskError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidRating(err) => write!(f, "invalid task rating: {err}"),
+            Self::InvalidWorkTimeHours => write!(f, "task work_time_hours must be finite and > 0"),
+        }
+    }
+}
+
+impl std::error::Error for TaskError {}
+
+impl From<OutOfRangeError> for TaskError {
+    fn from(err: OutOfRangeError) -> Self {
+        Self::InvalidRating(err)
+    }
+}
 
 #[derive(Clone, Debug)]
 pub struct Task {
@@ -23,7 +46,7 @@ pub struct Task {
     pub deadline: glib::DateTime,
     pub enjoyment: Enjoyment,
     pub priority: TaskPriority,
-    pub work_time: Duration,
+    pub work_time_hours: f64,
     pub finished: bool,
 }
 
@@ -36,9 +59,19 @@ impl Task {
         deadline: glib::DateTime,
         enjoyment: u8,
         priority: u8,
-        work_time: Duration,
-    ) -> Result<Self, OutOfRangeError> {
-        Self::for_user(id, 0, title, category, deadline, enjoyment, priority, work_time, false)
+        work_time_hours: f64,
+    ) -> Result<Self, TaskError> {
+        Self::for_user(
+            id,
+            0,
+            title,
+            category,
+            deadline,
+            enjoyment,
+            priority,
+            work_time_hours,
+            false,
+        )
     }
 
     /// Reconstructs a task with explicit `user_id` and `finished` state (used by API DTOs).
@@ -51,9 +84,12 @@ impl Task {
         deadline: glib::DateTime,
         enjoyment: u8,
         priority: u8,
-        work_time: Duration,
+        work_time_hours: f64,
         finished: bool,
-    ) -> Result<Self, OutOfRangeError> {
+    ) -> Result<Self, TaskError> {
+        if !work_time_hours.is_finite() || work_time_hours <= 0.0 {
+            return Err(TaskError::InvalidWorkTimeHours);
+        }
         Ok(Self {
             id,
             user_id,
@@ -62,7 +98,7 @@ impl Task {
             deadline,
             enjoyment: Enjoyment::new(enjoyment)?,
             priority: TaskPriority::new(priority)?,
-            work_time,
+            work_time_hours,
             finished,
         })
     }
@@ -78,7 +114,7 @@ impl Task {
     }
 
     pub fn work_time_label(&self) -> String {
-        let total_mins = self.work_time.as_secs() / 60;
+        let total_mins = (self.work_time_hours * 60.0).round() as u64;
         let hours = total_mins / 60;
         let mins = total_mins % 60;
         match (hours, mins) {
@@ -117,28 +153,23 @@ mod tests {
 
     #[test]
     fn initializes_finished_to_false() {
-        let task = Task::new(
-            1,
-            "Write schema",
-            "Work",
-            sample_date(),
-            7,
-            9,
-            Duration::from_secs(5400),
-        )
-        .expect("valid task");
+        let task = Task::new(1, "Write schema", "Work", sample_date(), 7, 9, 1.5)
+            .expect("valid task");
         assert!(!task.finished);
         assert_eq!(task.category, "Work");
         assert_eq!(task.enjoyment.get(), 7);
         assert_eq!(task.priority.get(), 9);
+        assert_eq!(task.work_time_hours, 1.5);
         assert_eq!(task.work_time_label(), "1h 30m");
     }
 
     #[test]
-    fn rejects_invalid_enjoyment_or_priority() {
-        assert!(Task::new(1, "Bad", "Work", sample_date(), 0, 5, Duration::from_secs(600)).is_err());
-        assert!(Task::new(1, "Bad", "Work", sample_date(), 11, 5, Duration::from_secs(600)).is_err());
-        assert!(Task::new(1, "Bad", "Work", sample_date(), 5, 0, Duration::from_secs(600)).is_err());
-        assert!(Task::new(1, "Bad", "Work", sample_date(), 5, 11, Duration::from_secs(600)).is_err());
+    fn rejects_invalid_enjoyment_priority_or_work_time() {
+        assert!(Task::new(1, "Bad", "Work", sample_date(), 0, 5, 0.5).is_err());
+        assert!(Task::new(1, "Bad", "Work", sample_date(), 11, 5, 0.5).is_err());
+        assert!(Task::new(1, "Bad", "Work", sample_date(), 5, 0, 0.5).is_err());
+        assert!(Task::new(1, "Bad", "Work", sample_date(), 5, 11, 0.5).is_err());
+        assert!(Task::new(1, "Bad", "Work", sample_date(), 5, 5, 0.0).is_err());
+        assert!(Task::new(1, "Bad", "Work", sample_date(), 5, 5, -1.0).is_err());
     }
 }

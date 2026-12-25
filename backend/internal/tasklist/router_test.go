@@ -18,16 +18,16 @@ func TestGateScoreAndClassify(t *testing.T) {
 	r := NewRouter()
 	r.Now = func() time.Time { return now }
 
-	// Urgent & important: priority=8, work=2h (7200s), deadline in 6h
-	// gate = 1.0*8 + 1.0*2 - 0.25*6 = 8.5 >= 0 -> work
+	// Urgent & important: priority=8, work=2h, deadline in 6h
+	// gate = 1.0*8 + 1.0*2 - 0.25*6 = 8.5 > 0 -> work
 	workTask := model.Task{
-		ID:              1,
-		UserID:          1,
-		Title:           "Ship critical patch",
-		Deadline:        now.Add(6 * time.Hour),
-		Enjoyment:       5,
-		Priority:        8,
-		WorkTimeSeconds: 7200,
+		ID:            1,
+		UserID:        1,
+		Title:         "Ship critical patch",
+		Deadline:      now.Add(6 * time.Hour),
+		Enjoyment:     5,
+		Priority:      8,
+		WorkTimeHours: 2.0,
 	}
 	listKind, gate := r.Classify(workTask, now)
 	if !almostEqual(gate, 8.5) {
@@ -37,16 +37,16 @@ func TestGateScoreAndClassify(t *testing.T) {
 		t.Fatalf("expected work list, got %q", listKind)
 	}
 
-	// Low priority & far deadline: priority=2, work=1h (3600s), deadline in 72h
+	// Low priority & far deadline: priority=2, work=1h, deadline in 72h
 	// gate = 1.0*2 + 1.0*1 - 0.25*72 = -15.0 < 0 -> slack
 	slackTask := model.Task{
-		ID:              2,
-		UserID:          1,
-		Title:           "Organize bookmarks",
-		Deadline:        now.Add(72 * time.Hour),
-		Enjoyment:       9,
-		Priority:        2,
-		WorkTimeSeconds: 3600,
+		ID:            2,
+		UserID:        1,
+		Title:         "Organize bookmarks",
+		Deadline:      now.Add(72 * time.Hour),
+		Enjoyment:     9,
+		Priority:      2,
+		WorkTimeHours: 1.0,
 	}
 	listKind, gate = r.Classify(slackTask, now)
 	if !almostEqual(gate, -15.0) {
@@ -59,13 +59,13 @@ func TestGateScoreAndClassify(t *testing.T) {
 	// Exactly on thresh_work: priority=3, work=1h, deadline in 16h
 	// gate = 1.0*3 + 1.0*1 - 0.25*16 = 0.0 (not > ThreshWork) -> slack
 	boundaryTask := model.Task{
-		ID:              3,
-		UserID:          1,
-		Title:           "Boundary task",
-		Deadline:        now.Add(16 * time.Hour),
-		Enjoyment:       6,
-		Priority:        3,
-		WorkTimeSeconds: 3600,
+		ID:            3,
+		UserID:        1,
+		Title:         "Boundary task",
+		Deadline:      now.Add(16 * time.Hour),
+		Enjoyment:     6,
+		Priority:      3,
+		WorkTimeHours: 1.0,
 	}
 	listKind, gate = r.Classify(boundaryTask, now)
 	if !almostEqual(gate, 0.0) {
@@ -75,16 +75,16 @@ func TestGateScoreAndClassify(t *testing.T) {
 		t.Fatalf("expected boundary task with gate == ThreshWork to route to slack list, got %q", listKind)
 	}
 
-	// Overdue low-priority task: priority=1, work=30m (0.5h), overdue by 2h (-2h)
-	// gate = 1.0*1 + 1.0*0.5 - 0.25*(-2) = 2.0 >= 0 -> work
+	// Overdue low-priority task: priority=1, work=0.5h, overdue by 2h (-2h)
+	// gate = 1.0*1 + 1.0*0.5 - 0.25*(-2) = 2.0 > 0 -> work
 	overdueTask := model.Task{
-		ID:              4,
-		UserID:          1,
-		Title:           "Overdue chore",
-		Deadline:        now.Add(-2 * time.Hour),
-		Enjoyment:       2,
-		Priority:        1,
-		WorkTimeSeconds: 1800,
+		ID:            4,
+		UserID:        1,
+		Title:         "Overdue chore",
+		Deadline:      now.Add(-2 * time.Hour),
+		Enjoyment:     2,
+		Priority:      1,
+		WorkTimeHours: 0.5,
 	}
 	listKind, gate = r.Classify(overdueTask, now)
 	if !almostEqual(gate, 2.0) {
@@ -104,13 +104,13 @@ func TestWorkAndSlackPriorityFormulas(t *testing.T) {
 	// (importance^ImportanceExponent) * ((T / (max(time_until_deadline, 0) + DeadlineBuffer))^PressureComponent)
 	// priority=8, work=3h, due in 6h
 	workTask := model.Task{
-		ID:              10,
-		UserID:          1,
-		Title:           "Work task",
-		Deadline:        now.Add(6 * time.Hour),
-		Enjoyment:       4,
-		Priority:        8,
-		WorkTimeSeconds: 3 * 3600,
+		ID:            10,
+		UserID:        1,
+		Title:         "Work task",
+		Deadline:      now.Add(6 * time.Hour),
+		Enjoyment:     4,
+		Priority:      8,
+		WorkTimeHours: 3.0,
 	}
 	wantWork := math.Pow(8, ImportanceExponent) * math.Pow(3.0/(6.0+DeadlineBuffer), PressureComponent)
 	if got := r.WorkPriorityScore(workTask, now); !almostEqual(got, wantWork) {
@@ -120,13 +120,13 @@ func TestWorkAndSlackPriorityFormulas(t *testing.T) {
 	// Overdue work task clamps max(time_until_deadline, 0) to 0:
 	// priority=5, work=2h, overdue by 4h -> denom = 0 + DeadlineBuffer
 	overdueWork := model.Task{
-		ID:              11,
-		UserID:          1,
-		Title:           "Overdue work task",
-		Deadline:        now.Add(-4 * time.Hour),
-		Enjoyment:       2,
-		Priority:        5,
-		WorkTimeSeconds: 2 * 3600,
+		ID:            11,
+		UserID:        1,
+		Title:         "Overdue work task",
+		Deadline:      now.Add(-4 * time.Hour),
+		Enjoyment:     2,
+		Priority:      5,
+		WorkTimeHours: 2.0,
 	}
 	wantOverdue := math.Pow(5, ImportanceExponent) * math.Pow(2.0/DeadlineBuffer, PressureComponent)
 	if got := r.WorkPriorityScore(overdueWork, now); !almostEqual(got, wantOverdue) {
@@ -137,13 +137,13 @@ func TestWorkAndSlackPriorityFormulas(t *testing.T) {
 	// EnjoymentWeight*enjoyment + ImportanceWeight*importance + SlackDeadlineWeight*clamp(1 - time_until_deadline/DeadlineCap, 0, 1)
 	// Case 1: within DeadlineCap (due in 84h -> 1 - 84/168 = 0.5)
 	slackMid := model.Task{
-		ID:              20,
-		UserID:          1,
-		Title:           "Slack mid",
-		Deadline:        now.Add(84 * time.Hour),
-		Enjoyment:       7,
-		Priority:        3,
-		WorkTimeSeconds: 3600,
+		ID:            20,
+		UserID:        1,
+		Title:         "Slack mid",
+		Deadline:      now.Add(84 * time.Hour),
+		Enjoyment:     7,
+		Priority:      3,
+		WorkTimeHours: 1.0,
 	}
 	wantSlackMid := EnjoymentWeight*7 + ImportanceWeight*3 + SlackDeadlineWeight*(1.0-84.0/DeadlineCap)
 	if got := r.SlackPriorityScore(slackMid, now); !almostEqual(got, wantSlackMid) {
@@ -152,13 +152,13 @@ func TestWorkAndSlackPriorityFormulas(t *testing.T) {
 
 	// Case 2: beyond DeadlineCap (due in 300h -> clamp to 0)
 	slackFar := model.Task{
-		ID:              21,
-		UserID:          1,
-		Title:           "Slack far",
-		Deadline:        now.Add(300 * time.Hour),
-		Enjoyment:       9,
-		Priority:        2,
-		WorkTimeSeconds: 3600,
+		ID:            21,
+		UserID:        1,
+		Title:         "Slack far",
+		Deadline:      now.Add(300 * time.Hour),
+		Enjoyment:     9,
+		Priority:      2,
+		WorkTimeHours: 1.0,
 	}
 	wantSlackFar := EnjoymentWeight*9 + ImportanceWeight*2
 	if got := r.SlackPriorityScore(slackFar, now); !almostEqual(got, wantSlackFar) {
@@ -167,13 +167,13 @@ func TestWorkAndSlackPriorityFormulas(t *testing.T) {
 
 	// Case 3: overdue (time_until_deadline < 0 -> clamp to 1)
 	slackOverdue := model.Task{
-		ID:              22,
-		UserID:          1,
-		Title:           "Slack overdue",
-		Deadline:        now.Add(-5 * time.Hour),
-		Enjoyment:       4,
-		Priority:        2,
-		WorkTimeSeconds: 1800,
+		ID:            22,
+		UserID:        1,
+		Title:         "Slack overdue",
+		Deadline:      now.Add(-5 * time.Hour),
+		Enjoyment:     4,
+		Priority:      2,
+		WorkTimeHours: 0.5,
 	}
 	wantSlackOverdue := EnjoymentWeight*4 + ImportanceWeight*2 + SlackDeadlineWeight*1.0
 	if got := r.SlackPriorityScore(slackOverdue, now); !almostEqual(got, wantSlackOverdue) {
@@ -203,11 +203,11 @@ func TestRouteSkipsFinishedAndUsesCustomPriorityFuncs(t *testing.T) {
 	}
 
 	tasks := []model.Task{
-		{ID: 1, UserID: 7, Title: "Work low prio", Deadline: now.Add(1 * time.Hour), Enjoyment: 3, Priority: 5, WorkTimeSeconds: 3600},
-		{ID: 2, UserID: 7, Title: "Work high prio", Deadline: now.Add(2 * time.Hour), Enjoyment: 4, Priority: 9, WorkTimeSeconds: 3600},
-		{ID: 3, UserID: 7, Title: "Slack boring", Deadline: now.Add(100 * time.Hour), Enjoyment: 2, Priority: 1, WorkTimeSeconds: 1800},
-		{ID: 4, UserID: 7, Title: "Slack fun", Deadline: now.Add(120 * time.Hour), Enjoyment: 10, Priority: 1, WorkTimeSeconds: 1800},
-		{ID: 5, UserID: 7, Title: "Finished urgent", Deadline: now.Add(1 * time.Hour), Enjoyment: 5, Priority: 10, WorkTimeSeconds: 3600, Finished: true},
+		{ID: 1, UserID: 7, Title: "Work low prio", Deadline: now.Add(1 * time.Hour), Enjoyment: 3, Priority: 5, WorkTimeHours: 1.0},
+		{ID: 2, UserID: 7, Title: "Work high prio", Deadline: now.Add(2 * time.Hour), Enjoyment: 4, Priority: 9, WorkTimeHours: 1.0},
+		{ID: 3, UserID: 7, Title: "Slack boring", Deadline: now.Add(100 * time.Hour), Enjoyment: 2, Priority: 1, WorkTimeHours: 0.5},
+		{ID: 4, UserID: 7, Title: "Slack fun", Deadline: now.Add(120 * time.Hour), Enjoyment: 10, Priority: 1, WorkTimeHours: 0.5},
+		{ID: 5, UserID: 7, Title: "Finished urgent", Deadline: now.Add(1 * time.Hour), Enjoyment: 5, Priority: 10, WorkTimeHours: 1.0, Finished: true},
 	}
 
 	lists := r.Route(7, tasks)
@@ -246,7 +246,7 @@ func TestManagerCachesAndRefreshesOnChanges(t *testing.T) {
 	fetcher := &fakeTaskFetcher{
 		tasksByUser: map[int64][]model.Task{
 			1: {
-				{ID: 1, UserID: 1, Title: "Urgent", Deadline: now.Add(2 * time.Hour), Enjoyment: 5, Priority: 8, WorkTimeSeconds: 3600},
+				{ID: 1, UserID: 1, Title: "Urgent", Deadline: now.Add(2 * time.Hour), Enjoyment: 5, Priority: 8, WorkTimeHours: 1.0},
 			},
 		},
 	}
@@ -271,7 +271,7 @@ func TestManagerCachesAndRefreshesOnChanges(t *testing.T) {
 
 	// Add a slack task and Refresh -> recomputes both lists.
 	fetcher.tasksByUser[1] = append(fetcher.tasksByUser[1], model.Task{
-		ID: 2, UserID: 1, Title: "Later", Deadline: now.Add(96 * time.Hour), Enjoyment: 8, Priority: 2, WorkTimeSeconds: 1800,
+		ID: 2, UserID: 1, Title: "Later", Deadline: now.Add(96 * time.Hour), Enjoyment: 8, Priority: 2, WorkTimeHours: 0.5,
 	})
 	lists, err = mgr.Refresh(context.Background(), 1)
 	if err != nil {

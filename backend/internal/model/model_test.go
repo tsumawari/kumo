@@ -12,9 +12,9 @@ func TestTaskCreationAndUpdates(t *testing.T) {
 		Title:           "Finish backend schema",
 		Category:        "Work",
 		Deadline:        deadline,
-		Enjoyment:       7,
-		Priority:        9,
-		WorkTimeSeconds: 5400,
+		Enjoyment:     7,
+		Priority:      9,
+		WorkTimeHours: 1.5,
 	}).ToTask(42)
 	if err != nil {
 		t.Fatalf("expected valid task, got error: %v", err)
@@ -32,23 +32,23 @@ func TestTaskCreationAndUpdates(t *testing.T) {
 	newDeadline := deadline.Add(24 * time.Hour)
 	newEnjoyment := 10
 	newPriority := 8
-	var newWork int64 = 7200
+	newWork := 2.0
 	finished := true
 
 	err = (UpdateTaskInput{
-		Title:           &newTitle,
-		Category:        &newCat,
-		Deadline:        &newDeadline,
-		Enjoyment:       &newEnjoyment,
-		Priority:        &newPriority,
-		WorkTimeSeconds: &newWork,
-		Finished:        &finished,
+		Title:         &newTitle,
+		Category:      &newCat,
+		Deadline:      &newDeadline,
+		Enjoyment:     &newEnjoyment,
+		Priority:      &newPriority,
+		WorkTimeHours: &newWork,
+		Finished:      &finished,
 	}).Apply(&task)
 	if err != nil {
 		t.Fatalf("expected valid patch, got: %v", err)
 	}
 	if task.Title != newTitle || task.Category != newCat || !task.Deadline.Equal(newDeadline) ||
-		task.Enjoyment != 10 || task.Priority != 8 || task.WorkTimeSeconds != 7200 || !task.Finished {
+		task.Enjoyment != 10 || task.Priority != 8 || task.WorkTimeHours != 2.0 || !task.Finished {
 		t.Fatalf("patch not applied cleanly: %+v", task)
 	}
 
@@ -60,6 +60,10 @@ func TestTaskCreationAndUpdates(t *testing.T) {
 	badPriority := 0
 	if err := (UpdateTaskInput{Priority: &badPriority}).Apply(&task); err == nil {
 		t.Fatalf("expected error for priority=0")
+	}
+	badWorkTime := 0.0
+	if err := (UpdateTaskInput{WorkTimeHours: &badWorkTime}).Apply(&task); err == nil {
+		t.Fatalf("expected error for work_time_hours=0")
 	}
 }
 

@@ -206,9 +206,9 @@ func TestUserTasksAndEventsFlow(t *testing.T) {
 		"title":             "Build Go backend",
 		"category":          "Work",
 		"deadline":          "2026-12-25T18:00:00Z",
-		"enjoyment":         8,
-		"priority":          9,
-		"work_time_seconds": 3600,
+		"enjoyment":       8,
+		"priority":        9,
+		"work_time_hours": 1.0,
 	})
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("add task status=%d body=%s", rec.Code, rec.Body.String())
@@ -299,9 +299,9 @@ func TestTaskListsAutoSortOnTaskMutations(t *testing.T) {
 		"title":             "Urgent deliverable",
 		"category":          "Work",
 		"deadline":          now.Add(4 * time.Hour).Format(time.RFC3339),
-		"enjoyment":         4,
-		"priority":          9,
-		"work_time_seconds": 7200,
+		"enjoyment":       4,
+		"priority":        9,
+		"work_time_hours": 2.0,
 	})
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("add work task status=%d body=%s", rec.Code, rec.Body.String())
@@ -312,9 +312,9 @@ func TestTaskListsAutoSortOnTaskMutations(t *testing.T) {
 		"title":             "Read articles",
 		"category":          "Personal",
 		"deadline":          now.Add(120 * time.Hour).Format(time.RFC3339),
-		"enjoyment":         9,
-		"priority":          2,
-		"work_time_seconds": 1800,
+		"enjoyment":       9,
+		"priority":        2,
+		"work_time_hours": 0.5,
 	})
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("add slack task status=%d body=%s", rec.Code, rec.Body.String())

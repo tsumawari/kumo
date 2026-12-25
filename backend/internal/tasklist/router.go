@@ -63,7 +63,7 @@ func NewRouterWithWeights(gateWeights GateWeights, priorityWeights PriorityWeigh
 }
 
 func taskTimeMetrics(task model.Task, now time.Time) (workTimeHours, hoursUntilDeadline float64) {
-	return float64(task.WorkTimeSeconds) / 3600.0, task.Deadline.Sub(now).Hours()
+	return task.WorkTimeHours, task.Deadline.Sub(now).Hours()
 }
 
 func clamp(v, lo, hi float64) float64 {
@@ -75,7 +75,7 @@ func clamp(v, lo, hi float64) float64 {
 //	gate = ImportanceWeight * importance + TimeOfWorkWeight * workTimeHours - DeadlineWeight * timeUntilDeadlineHours
 //
 // where importance is task.Priority (1-10), workTimeHours is
-// task.WorkTimeSeconds / 3600, and timeUntilDeadlineHours is
+// task.WorkTimeHours, and timeUntilDeadlineHours is
 // task.Deadline.Sub(now).Hours().
 func (r *Router) GateScore(task model.Task, now time.Time) float64 {
 	workTimeHours, hoursUntilDeadline := taskTimeMetrics(task, now)
