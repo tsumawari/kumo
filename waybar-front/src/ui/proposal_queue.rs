@@ -4,7 +4,7 @@
 //! removing it once persisted (or canceled), and re-enabling it on failure.
 
 use gtk::prelude::*;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::rc::Rc;
 
@@ -20,6 +20,7 @@ pub struct ProposalQueue {
     empty_label: gtk::Label,
     items: RefCell<Vec<Proposal>>,
     busy_ids: RefCell<HashSet<u64>>,
+    next_id: Cell<u64>,
     on_decision: DecisionCb,
 }
 
@@ -69,6 +70,7 @@ impl ProposalQueue {
         root.append(&header);
         root.append(&scroller);
 
+        let max_existing = initial.iter().map(Proposal::id).max().unwrap_or(0);
         let queue = Rc::new(Self {
             root,
             list,
@@ -76,6 +78,7 @@ impl ProposalQueue {
             empty_label,
             items: RefCell::new(initial),
             busy_ids: RefCell::new(HashSet::new()),
+            next_id: Cell::new(max_existing + 1),
             on_decision: Rc::new(on_decision),
         });
 
@@ -85,6 +88,15 @@ impl ProposalQueue {
 
     pub fn widget(&self) -> &gtk::Box {
         &self.root
+    }
+
+    /// Appends a new session proposal with a unique local queue ID and redraws.
+    pub fn push(self: &Rc<Self>, mut proposal: Proposal) {
+        let id = self.next_id.get();
+        self.next_id.set(id + 1);
+        proposal.set_id(id);
+        self.items.borrow_mut().push(proposal);
+        self.render();
     }
 
     /// Marks an item as in-flight (or clears its busy state on error) and redraws.

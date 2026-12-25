@@ -5,8 +5,12 @@
 //! - `kumo-front hide`  -> hide the popup if running
 
 mod api;
+mod context;
 mod demo_data;
+mod llm;
 mod model;
+mod pdf;
+mod profile;
 mod ui;
 
 use gtk::prelude::*;

@@ -11,7 +11,19 @@ func (a *api) getUserEvents(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	events, err := a.store.GetUserEvents(r.Context(), userID)
+	from, to, hasRange, ok := parseOptionalTimeRange(w, r)
+	if !ok {
+		return
+	}
+	var (
+		events []model.CalendarEvent
+		err    error
+	)
+	if hasRange {
+		events, err = a.store.GetUserEventsInRange(r.Context(), userID, from, to)
+	} else {
+		events, err = a.store.GetUserEvents(r.Context(), userID)
+	}
 	if err != nil {
 		writeError(w, err)
 		return

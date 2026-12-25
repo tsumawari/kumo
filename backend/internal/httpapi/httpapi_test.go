@@ -76,6 +76,24 @@ func (m *memStore) GetUserTasks(_ context.Context, userID int64) ([]model.Task, 
 	return out, nil
 }
 
+func (m *memStore) GetUserTasksInRange(_ context.Context, userID int64, from, to time.Time) ([]model.Task, error) {
+	if _, ok := m.users[userID]; !ok {
+		return nil, store.ErrNotFound
+	}
+	out := make([]model.Task, 0)
+	for _, t := range m.tasks {
+		if t.UserID != userID {
+			continue
+		}
+		inDeadline := !t.Deadline.Before(from) && !t.Deadline.After(to)
+		inCreated := !t.CreatedAt.IsZero() && !t.CreatedAt.Before(from) && !t.CreatedAt.After(to)
+		if inDeadline || inCreated {
+			out = append(out, t)
+		}
+	}
+	return out, nil
+}
+
 func (m *memStore) GetTask(_ context.Context, userID, taskID int64) (model.Task, error) {
 	t, ok := m.tasks[taskID]
 	if !ok || t.UserID != userID {
@@ -126,6 +144,22 @@ func (m *memStore) GetUserEvents(_ context.Context, userID int64) ([]model.Calen
 	out := make([]model.CalendarEvent, 0)
 	for _, e := range m.events {
 		if e.UserID == userID {
+			out = append(out, e)
+		}
+	}
+	return out, nil
+}
+
+func (m *memStore) GetUserEventsInRange(_ context.Context, userID int64, from, to time.Time) ([]model.CalendarEvent, error) {
+	if _, ok := m.users[userID]; !ok {
+		return nil, store.ErrNotFound
+	}
+	out := make([]model.CalendarEvent, 0)
+	for _, e := range m.events {
+		if e.UserID != userID {
+			continue
+		}
+		if !e.EndTime.Before(from) && !e.StartTime.After(to) {
 			out = append(out, e)
 		}
 	}
@@ -366,5 +400,59 @@ func TestTaskListsAutoSortOnTaskMutations(t *testing.T) {
 	_ = json.Unmarshal(rec.Body.Bytes(), &lists)
 	if len(lists.WorkList) != 0 || len(lists.SlackList) != 1 {
 		t.Fatalf("expected work_list=0 slack_list=1 after delete, got work=%d slack=%d", len(lists.WorkList), len(lists.SlackList))
+	}
+}
+
+func TestTasksAndEventsDateRangeFiltering(t *testing.T) {
+	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+	router := NewRouter(newMemStore())
+
+	doReq(t, router, http.MethodPost, "/api/users", map[string]any{"name": "Fabio", "email": "fabio@kumo.dev"})
+
+	// Task inside +30d window and task outside (+60d)
+	doReq(t, router, http.MethodPost, "/api/users/1/tasks", map[string]any{
+		"title": "Soon task", "category": "Work", "deadline": now.Add(10 * 24 * time.Hour).Format(time.RFC3339),
+		"enjoyment": 5, "priority": 7, "work_time_hours": 1.0,
+	})
+	doReq(t, router, http.MethodPost, "/api/users/1/tasks", map[string]any{
+		"title": "Far task", "category": "Work", "deadline": now.Add(60 * 24 * time.Hour).Format(time.RFC3339),
+		"enjoyment": 5, "priority": 4, "work_time_hours": 1.0,
+	})
+
+	// Event inside +30d window and event outside (+60d)
+	doReq(t, router, http.MethodPost, "/api/users/1/events", map[string]any{
+		"title": "Soon event", "category": "Work",
+		"start_time": now.Add(5 * 24 * time.Hour).Format(time.RFC3339),
+		"end_time":   now.Add(5*24*time.Hour + time.Hour).Format(time.RFC3339),
+		"priority":   2,
+	})
+	doReq(t, router, http.MethodPost, "/api/users/1/events", map[string]any{
+		"title": "Far event", "category": "Work",
+		"start_time": now.Add(60 * 24 * time.Hour).Format(time.RFC3339),
+		"end_time":   now.Add(60*24*time.Hour + time.Hour).Format(time.RFC3339),
+		"priority":   1,
+	})
+
+	from := now.Add(-30 * 24 * time.Hour).Format(time.RFC3339)
+	to := now.Add(30 * 24 * time.Hour).Format(time.RFC3339)
+
+	rec := doReq(t, router, http.MethodGet, "/api/users/1/tasks?from="+from+"&to="+to, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("tasks range status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var tasks []model.Task
+	_ = json.Unmarshal(rec.Body.Bytes(), &tasks)
+	if len(tasks) != 1 || tasks[0].Title != "Soon task" {
+		t.Fatalf("expected only Soon task in 30d window, got %+v", tasks)
+	}
+
+	rec = doReq(t, router, http.MethodGet, "/api/users/1/events?from="+from+"&to="+to, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("events range status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var events []model.CalendarEvent
+	_ = json.Unmarshal(rec.Body.Bytes(), &events)
+	if len(events) != 1 || events[0].Title != "Soon event" {
+		t.Fatalf("expected only Soon event in 30d window, got %+v", events)
 	}
 }

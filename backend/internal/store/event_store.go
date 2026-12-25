@@ -27,7 +27,27 @@ func (s *PostgresStore) GetUserEvents(ctx context.Context, userID int64) ([]mode
 		return nil, err
 	}
 	const q = `SELECT ` + eventColumns + ` FROM calendar_events WHERE user_id = $1 ORDER BY start_time ASC, id ASC`
-	rows, err := s.pool.Query(ctx, q, userID)
+	return s.queryEvents(ctx, q, userID)
+}
+
+// GetUserEventsInRange returns calendar events belonging to userID that overlap
+// [from, to], ordered by start_time.
+func (s *PostgresStore) GetUserEventsInRange(ctx context.Context, userID int64, from, to time.Time) ([]model.CalendarEvent, error) {
+	if _, err := s.GetUser(ctx, userID); err != nil {
+		return nil, err
+	}
+	const q = `
+		SELECT ` + eventColumns + `
+		FROM calendar_events
+		WHERE user_id = $1
+		  AND end_time >= $2
+		  AND start_time <= $3
+		ORDER BY start_time ASC, id ASC`
+	return s.queryEvents(ctx, q, userID, from, to)
+}
+
+func (s *PostgresStore) queryEvents(ctx context.Context, q string, args ...any) ([]model.CalendarEvent, error) {
+	rows, err := s.pool.Query(ctx, q, args...)
 	if err != nil {
 		return nil, mapPgError(err)
 	}

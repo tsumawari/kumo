@@ -57,6 +57,7 @@ pub struct ChatMessage {
 pub enum ProposalKind {
     Task,
     Event,
+    DeleteEvent,
 }
 
 impl ProposalKind {
@@ -64,6 +65,7 @@ impl ProposalKind {
         match self {
             Self::Task => "Task",
             Self::Event => "Schedule",
+            Self::DeleteEvent => "Delete",
         }
     }
 
@@ -71,15 +73,29 @@ impl ProposalKind {
         match self {
             Self::Task => "kind-task",
             Self::Event => "kind-event",
+            Self::DeleteEvent => "kind-delete",
+        }
+    }
+
+    pub fn accept_label(self, busy: bool) -> &'static str {
+        match (self, busy) {
+            (Self::DeleteEvent, true) => "Deleting…",
+            (Self::DeleteEvent, false) => "Accept",
+            (_, true) => "Adding…",
+            (_, false) => "Add",
         }
     }
 }
 
-/// A pending `Task` or `CalendarEvent` proposed by Kumo for Add / Cancel review.
+/// A pending create or delete action proposed by Kumo for Accept / Cancel review.
 #[derive(Clone, Debug)]
 pub enum Proposal {
     Task(Task),
     Event(CalendarEvent),
+    DeleteEvent {
+        proposal_id: u64,
+        event: CalendarEvent,
+    },
 }
 
 impl Proposal {
@@ -87,6 +103,15 @@ impl Proposal {
         match self {
             Self::Task(t) => t.id,
             Self::Event(e) => e.id,
+            Self::DeleteEvent { proposal_id, .. } => *proposal_id,
+        }
+    }
+
+    pub fn set_id(&mut self, id: u64) {
+        match self {
+            Self::Task(t) => t.id = id,
+            Self::Event(e) => e.id = id,
+            Self::DeleteEvent { proposal_id, .. } => *proposal_id = id,
         }
     }
 
@@ -94,6 +119,7 @@ impl Proposal {
         match self {
             Self::Task(_) => ProposalKind::Task,
             Self::Event(_) => ProposalKind::Event,
+            Self::DeleteEvent { .. } => ProposalKind::DeleteEvent,
         }
     }
 
@@ -101,6 +127,7 @@ impl Proposal {
         match self {
             Self::Task(t) => &t.title,
             Self::Event(e) => &e.title,
+            Self::DeleteEvent { event, .. } => &event.title,
         }
     }
 
@@ -109,6 +136,7 @@ impl Proposal {
         match self {
             Self::Task(t) => &t.category,
             Self::Event(e) => &e.category,
+            Self::DeleteEvent { event, .. } => &event.category,
         }
     }
 
@@ -116,6 +144,9 @@ impl Proposal {
         match self {
             Self::Task(t) => t.summary_meta(),
             Self::Event(e) => e.summary_meta(),
+            Self::DeleteEvent { event, .. } => {
+                format!("Delete #{} · {}", event.id, event.summary_meta())
+            }
         }
     }
 }
@@ -173,6 +204,14 @@ pub struct CalendarBlock {
     pub tone: EventTone,
 }
 
+/// Thin horizontal marker line rendered on the calendar for a Task's deadline.
+#[derive(Clone, Debug)]
+pub struct DeadlineMarker {
+    pub title: String,
+    pub unit_pos: f64,
+    pub priority: u8,
+}
+
 /// One vertical column in the calendar grid (a Day, a Week, or a Month).
 #[derive(Clone, Debug)]
 pub struct CalendarColumn {
@@ -180,6 +219,7 @@ pub struct CalendarColumn {
     pub subheader: String,
     pub is_current: bool,
     pub blocks: Vec<CalendarBlock>,
+    pub deadlines: Vec<DeadlineMarker>,
 }
 
 /// Complete, view-agnostic specification rendered by `CalendarGrid`.

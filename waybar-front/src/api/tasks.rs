@@ -89,6 +89,22 @@ impl ApiClient {
         dtos.into_iter().map(Task::try_from).collect()
     }
 
+    /// Fetches tasks belonging to `user_id` whose deadline or creation falls within `[from, to]`.
+    pub fn get_user_tasks_in_range(
+        &self,
+        user_id: u64,
+        from: &glib::DateTime,
+        to: &glib::DateTime,
+    ) -> Result<Vec<Task>, ApiError> {
+        let from_s = time::to_rfc3339(from);
+        let to_s = time::to_rfc3339(to);
+        let dtos: Vec<TaskDto> = self.get_json_with_query(
+            &format!("/api/users/{user_id}/tasks"),
+            &[("from", &from_s), ("to", &to_s)],
+        )?;
+        dtos.into_iter().map(Task::try_from).collect()
+    }
+
     /// Fetches a single task owned by `user_id`.
     pub fn get_task(&self, user_id: u64, task_id: u64) -> Result<Task, ApiError> {
         let dto: TaskDto = self.get_json(&format!("/api/users/{user_id}/tasks/{task_id}"))?;

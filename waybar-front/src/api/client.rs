@@ -78,6 +78,21 @@ impl ApiClient {
         format!("{}{}", self.base_url, path)
     }
 
+    pub(crate) fn get_json_with_query<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        query: &[(&str, &str)],
+    ) -> Result<T, ApiError> {
+        let mut req = self.agent.get(&self.url(path));
+        for (k, v) in query {
+            req = req.query(*k, *v);
+        }
+        let resp = req
+            .call()
+            .map_err(|e| ApiError::Transport(e.to_string()))?;
+        parse_json_response(resp)
+    }
+
     pub(crate) fn get_json<T: DeserializeOwned>(&self, path: &str) -> Result<T, ApiError> {
         let resp = self
             .agent

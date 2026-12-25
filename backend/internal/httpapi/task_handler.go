@@ -11,7 +11,19 @@ func (a *api) getUserTasks(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	tasks, err := a.store.GetUserTasks(r.Context(), userID)
+	from, to, hasRange, ok := parseOptionalTimeRange(w, r)
+	if !ok {
+		return
+	}
+	var (
+		tasks []model.Task
+		err   error
+	)
+	if hasRange {
+		tasks, err = a.store.GetUserTasksInRange(r.Context(), userID, from, to)
+	} else {
+		tasks, err = a.store.GetUserTasks(r.Context(), userID)
+	}
 	if err != nil {
 		writeError(w, err)
 		return

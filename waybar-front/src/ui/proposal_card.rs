@@ -59,7 +59,7 @@ impl ProposalCard {
         actions.add_css_class("proposal-actions");
         actions.set_homogeneous(true);
 
-        let add_btn = gtk::Button::with_label(if busy { "Adding…" } else { "Add" });
+        let add_btn = gtk::Button::with_label(kind.accept_label(busy));
         add_btn.add_css_class("proposal-btn");
         add_btn.add_css_class("proposal-btn-add");
         add_btn.set_sensitive(!busy);

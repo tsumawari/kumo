@@ -1,26 +1,33 @@
-//! Projects real `CalendarEvent` records onto the view-agnostic `CalendarSpec`
-//! consumed by `CalendarGrid` for Daily, Weekly, and Monthly views.
+//! Projects real `CalendarEvent` and `Task` deadline records onto the
+//! view-agnostic `CalendarSpec` consumed by `CalendarGrid` for Daily, Weekly,
+//! and Monthly views.
 
 use gtk::glib;
 
 use crate::model::{
-    CalendarBlock, CalendarColumn, CalendarEvent, CalendarSpec, PeriodCursor, ScheduleView,
+    CalendarBlock, CalendarColumn, CalendarEvent, CalendarSpec, DeadlineMarker, PeriodCursor,
+    ScheduleView, Task,
 };
 
-pub fn project_events(
+pub fn project_schedule(
     events: &[CalendarEvent],
+    tasks: &[Task],
     view: ScheduleView,
     cursor: PeriodCursor,
 ) -> CalendarSpec {
     match view {
-        ScheduleView::Daily => project_daily_week(events, cursor),
-        ScheduleView::Weekly => project_weekly_month(events, cursor),
-        ScheduleView::Monthly => project_monthly_year(events, cursor),
+        ScheduleView::Daily => project_daily_week(events, tasks, cursor),
+        ScheduleView::Weekly => project_weekly_month(events, tasks, cursor),
+        ScheduleView::Monthly => project_monthly_year(events, tasks, cursor),
     }
 }
 
 /// Daily view: 1 week (7 day columns), cut vertically into 24 hours.
-fn project_daily_week(events: &[CalendarEvent], cursor: PeriodCursor) -> CalendarSpec {
+fn project_daily_week(
+    events: &[CalendarEvent],
+    tasks: &[Task],
+    cursor: PeriodCursor,
+) -> CalendarSpec {
     let today = glib::DateTime::now_local().expect("local time");
     let anchor = cursor.anchor(ScheduleView::Daily);
     let days_from_monday = anchor.day_of_week() - 1;
@@ -65,11 +72,22 @@ fn project_daily_week(events: &[CalendarEvent], cursor: PeriodCursor) -> Calenda
             })
             .collect();
 
+        let deadlines = tasks
+            .iter()
+            .filter(|t| !t.finished && same_ymd(&t.deadline, &day))
+            .map(|t| DeadlineMarker {
+                title: t.title.clone(),
+                unit_pos: t.deadline.hour() as f64 + t.deadline.minute() as f64 / 60.0,
+                priority: t.priority.get(),
+            })
+            .collect();
+
         columns.push(CalendarColumn {
             header: (*name).into(),
             subheader: fmt_dt(&day, "%-d"),
             is_current: is_today,
             blocks,
+            deadlines,
         });
     }
 
@@ -87,7 +105,11 @@ fn project_daily_week(events: &[CalendarEvent], cursor: PeriodCursor) -> Calenda
 }
 
 /// Weekly view: 4 weeks in 1 month (4 week columns), cut vertically into 7 days.
-fn project_weekly_month(events: &[CalendarEvent], cursor: PeriodCursor) -> CalendarSpec {
+fn project_weekly_month(
+    events: &[CalendarEvent],
+    tasks: &[Task],
+    cursor: PeriodCursor,
+) -> CalendarSpec {
     let today = glib::DateTime::now_local().expect("local time");
     let anchor = cursor.anchor(ScheduleView::Weekly);
     let year = anchor.year();
@@ -122,11 +144,31 @@ fn project_weekly_month(events: &[CalendarEvent], cursor: PeriodCursor) -> Calen
             })
             .collect();
 
+        let deadlines = tasks
+            .iter()
+            .filter(|t| {
+                !t.finished
+                    && t.deadline.year() == year
+                    && t.deadline.month() == month
+                    && ((t.deadline.day_of_month() - 1) / 7).min(3) as usize == week_idx
+            })
+            .map(|t| {
+                let day_frac = (t.deadline.day_of_week() - 1) as f64
+                    + (t.deadline.hour() as f64 + t.deadline.minute() as f64 / 60.0) / 24.0;
+                DeadlineMarker {
+                    title: t.title.clone(),
+                    unit_pos: day_frac.clamp(0.05, 6.95),
+                    priority: t.priority.get(),
+                }
+            })
+            .collect();
+
         columns.push(CalendarColumn {
             header: format!("Week {}", week_idx + 1),
             subheader: format!("{month_short} {range}"),
             is_current: same_month && week_idx == current_week_idx,
             blocks,
+            deadlines,
         });
     }
 
@@ -154,7 +196,11 @@ fn project_weekly_month(events: &[CalendarEvent], cursor: PeriodCursor) -> Calen
 }
 
 /// Monthly view: 12 months in 1 year (12 month columns), cut vertically into 4 weeks.
-fn project_monthly_year(events: &[CalendarEvent], cursor: PeriodCursor) -> CalendarSpec {
+fn project_monthly_year(
+    events: &[CalendarEvent],
+    tasks: &[Task],
+    cursor: PeriodCursor,
+) -> CalendarSpec {
     let today = glib::DateTime::now_local().expect("local time");
     let anchor = cursor.anchor(ScheduleView::Monthly);
     let year = anchor.year();
@@ -187,11 +233,22 @@ fn project_monthly_year(events: &[CalendarEvent], cursor: PeriodCursor) -> Calen
             })
             .collect();
 
+        let deadlines = tasks
+            .iter()
+            .filter(|t| !t.finished && t.deadline.year() == year && t.deadline.month() == month_num)
+            .map(|t| DeadlineMarker {
+                title: t.title.clone(),
+                unit_pos: ((t.deadline.day_of_month() - 1) as f64 / 7.5).clamp(0.05, 3.95),
+                priority: t.priority.get(),
+            })
+            .collect();
+
         columns.push(CalendarColumn {
             header: (*name).into(),
             subheader: format!("{year}"),
             is_current: same_year && idx == current_month_idx,
             blocks,
+            deadlines,
         });
     }
 

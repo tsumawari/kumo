@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"net/http"
+	"time"
 
 	"github.com/tsumawari/kumo/backend/internal/model"
 	"github.com/tsumawari/kumo/backend/internal/tasklist"
@@ -16,12 +17,14 @@ type Store interface {
 	DeleteUser(ctx context.Context, userID int64) error
 
 	GetUserTasks(ctx context.Context, userID int64) ([]model.Task, error)
+	GetUserTasksInRange(ctx context.Context, userID int64, from, to time.Time) ([]model.Task, error)
 	GetTask(ctx context.Context, userID, taskID int64) (model.Task, error)
 	AddTask(ctx context.Context, userID int64, in model.CreateTaskInput) (model.Task, error)
 	DeleteTask(ctx context.Context, userID, taskID int64) error
 	UpdateTask(ctx context.Context, userID, taskID int64, patch model.UpdateTaskInput) (model.Task, error)
 
 	GetUserEvents(ctx context.Context, userID int64) ([]model.CalendarEvent, error)
+	GetUserEventsInRange(ctx context.Context, userID int64, from, to time.Time) ([]model.CalendarEvent, error)
 	GetEvent(ctx context.Context, userID, eventID int64) (model.CalendarEvent, error)
 	AddEvent(ctx context.Context, userID int64, in model.CreateEventInput) (model.CalendarEvent, error)
 	DeleteEvent(ctx context.Context, userID, eventID int64) error

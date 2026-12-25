@@ -8,13 +8,13 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use crate::demo_data;
-use crate::model::{CalendarEvent, PeriodCursor, ScheduleView, calendar_projection};
+use crate::model::{CalendarEvent, PeriodCursor, ScheduleView, Task, calendar_projection};
 use crate::ui::calendar_grid::CalendarGrid;
 use crate::ui::segmented_toggle::SegmentedToggle;
 
 pub struct SchedulePage {
     root: gtk::Box,
-    backend_events: Rc<RefCell<Option<Vec<CalendarEvent>>>>,
+    backend_data: Rc<RefCell<Option<(Vec<CalendarEvent>, Vec<Task>)>>>,
     refresh: Rc<dyn Fn()>,
     _view_toggle: SegmentedToggle<ScheduleView>,
 }
@@ -28,7 +28,8 @@ impl SchedulePage {
 
         let view_state = Rc::new(Cell::new(ScheduleView::Daily));
         let cursor_state = Rc::new(Cell::new(PeriodCursor::current()));
-        let backend_events: Rc<RefCell<Option<Vec<CalendarEvent>>>> = Rc::new(RefCell::new(None));
+        let backend_data: Rc<RefCell<Option<(Vec<CalendarEvent>, Vec<Task>)>>> =
+            Rc::new(RefCell::new(None));
 
         let initial_spec = demo_data::build_calendar(view_state.get(), cursor_state.get());
         let period_label = gtk::Label::new(Some(&initial_spec.period_label));
@@ -39,15 +40,15 @@ impl SchedulePage {
         let refresh: Rc<dyn Fn()> = {
             let view_state = view_state.clone();
             let cursor_state = cursor_state.clone();
-            let backend_events = backend_events.clone();
+            let backend_data = backend_data.clone();
             let period_label = period_label.clone();
             let grid = grid.clone();
             Rc::new(move || {
                 let view = view_state.get();
                 let cursor = cursor_state.get();
-                let spec = match backend_events.borrow().as_ref() {
-                    Some(events) if !events.is_empty() => {
-                        calendar_projection::project_events(events, view, cursor)
+                let spec = match backend_data.borrow().as_ref() {
+                    Some((events, tasks)) if !events.is_empty() || !tasks.is_empty() => {
+                        calendar_projection::project_schedule(events, tasks, view, cursor)
                     }
                     _ => demo_data::build_calendar(view, cursor),
                 };
@@ -128,7 +129,7 @@ impl SchedulePage {
 
         Rc::new(Self {
             root,
-            backend_events,
+            backend_data,
             refresh,
             _view_toggle: view_toggle,
         })
@@ -138,9 +139,9 @@ impl SchedulePage {
         &self.root
     }
 
-    /// Replaces the displayed calendar events with live data fetched from the backend.
-    pub fn set_events(&self, events: Vec<CalendarEvent>) {
-        *self.backend_events.borrow_mut() = Some(events);
+    /// Replaces the displayed calendar events & task deadlines with live backend data.
+    pub fn set_schedule_data(&self, events: Vec<CalendarEvent>, tasks: Vec<Task>) {
+        *self.backend_data.borrow_mut() = Some((events, tasks));
         (self.refresh)();
     }
 }

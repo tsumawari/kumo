@@ -250,6 +250,52 @@ fn draw_calendar(cr: &cairo::Context, width: f64, height: f64, spec: &CalendarSp
             let _ = cr.restore();
         }
 
+        // Task deadline lines (thin horizontal line + small dot + compact label)
+        for dl in &col.deadlines {
+            let pos = dl.unit_pos.clamp(0.02, spec.units_per_column as f64 - 0.02);
+            let dy = grid_top + pos * unit_h;
+            let (lr, lg, lb) = if dl.priority >= 8 {
+                (0.86, 0.24, 0.24) // urgent coral-red
+            } else if dl.priority >= 5 {
+                (0.88, 0.49, 0.14) // warm amber
+            } else {
+                (0.16, 0.56, 0.52) // calm teal
+            };
+
+            cr.set_source_rgba(lr, lg, lb, 0.94);
+            cr.set_line_width(2.0);
+            cr.move_to(x + 4.0, dy);
+            cr.line_to(x + col_w - 4.0, dy);
+            let _ = cr.stroke();
+
+            cr.arc(x + 7.0, dy, 3.0, 0.0, std::f64::consts::TAU);
+            let _ = cr.fill();
+
+            if !compact {
+                let _ = cr.save();
+                cr.select_font_face("SN Pro", cairo::FontSlant::Normal, cairo::FontWeight::Bold);
+                cr.set_font_size(9.5);
+                let label = format!("⚑ {}", dl.title);
+                let text_w = cr
+                    .text_extents(&label)
+                    .map(|e| e.width())
+                    .unwrap_or(40.0)
+                    .min(col_w - 18.0);
+                let pill_x = x + 12.0;
+                let pill_y = (dy - 14.0).max(grid_top + 2.0);
+                rounded_rect(cr, pill_x, pill_y, text_w + 8.0, 13.0, 4.0);
+                cr.set_source_rgba(lr, lg, lb, 0.90);
+                let _ = cr.fill();
+
+                rounded_rect(cr, pill_x, pill_y, text_w + 8.0, 13.0, 4.0);
+                cr.clip();
+                cr.set_source_rgba(1.0, 1.0, 1.0, 0.98);
+                cr.move_to(pill_x + 4.0, pill_y + 10.0);
+                let _ = cr.show_text(&label);
+                let _ = cr.restore();
+            }
+        }
+
         // Current-time / current-slice marker line
         if let Some((marker_col, marker_unit)) = spec.now_marker {
             if marker_col == c_idx {

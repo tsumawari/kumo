@@ -27,7 +27,26 @@ func (s *PostgresStore) GetUserTasks(ctx context.Context, userID int64) ([]model
 		return nil, err
 	}
 	const q = `SELECT ` + taskColumns + ` FROM tasks WHERE user_id = $1 ORDER BY deadline ASC, id ASC`
-	rows, err := s.pool.Query(ctx, q, userID)
+	return s.queryTasks(ctx, q, userID)
+}
+
+// GetUserTasksInRange returns tasks belonging to userID whose deadline or
+// created_at falls within [from, to], ordered by deadline.
+func (s *PostgresStore) GetUserTasksInRange(ctx context.Context, userID int64, from, to time.Time) ([]model.Task, error) {
+	if _, err := s.GetUser(ctx, userID); err != nil {
+		return nil, err
+	}
+	const q = `
+		SELECT ` + taskColumns + `
+		FROM tasks
+		WHERE user_id = $1
+		  AND ((deadline >= $2 AND deadline <= $3) OR (created_at >= $2 AND created_at <= $3))
+		ORDER BY deadline ASC, id ASC`
+	return s.queryTasks(ctx, q, userID, from, to)
+}
+
+func (s *PostgresStore) queryTasks(ctx context.Context, q string, args ...any) ([]model.Task, error) {
+	rows, err := s.pool.Query(ctx, q, args...)
 	if err != nil {
 		return nil, mapPgError(err)
 	}

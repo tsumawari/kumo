@@ -1,8 +1,9 @@
 //! Main Kumo popup window:
 //! - Layer-shell overlay anchored under the Waybar date pill
-//! - Single shared `TopBar` (`Chat | Schedule` + Settings toggle)
+//! - Single shared `TopBar` (`Chat | Schedule` + Kumo Profile Settings popover)
 //! - `gtk::Stack` switching cleanly between `ChatPage` and `SchedulePage`
-//! - Single DRY `refresh_from_backend` sync updating both Chat status and Schedule view
+//! - Single DRY `refresh_from_backend` sync updating Chat status, Schedule view
+//!   (calendar events + task deadline lines), and on-open LLM context sync
 
 use gtk::prelude::*;
 use gtk::{gdk, gio, glib};
@@ -12,7 +13,10 @@ use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
 
 use crate::api::ApiClient;
+use crate::context::ContextFeed;
+use crate::llm::KumoAgent;
 use crate::model::Page;
+use crate::profile::UserProfile;
 use crate::ui::chat_page::ChatPage;
 use crate::ui::schedule_page::SchedulePage;
 use crate::ui::top_bar::TopBar;
@@ -29,6 +33,7 @@ pub struct AppWindow {
     schedule_page: Rc<SchedulePage>,
     _top_bar: TopBar,
     hidden_at: Cell<Option<Instant>>,
+    suppress_autohide: Rc<Cell<bool>>,
 }
 
 impl AppWindow {
@@ -62,7 +67,10 @@ impl AppWindow {
         stack.set_hexpand(true);
 
         let api = ApiClient::from_env();
+        let agent = KumoAgent::from_env();
+        let profile = Rc::new(RefCell::new(UserProfile::load()));
         let active_user_id = Rc::new(Cell::new(None));
+        let suppress_autohide = Rc::new(Cell::new(false));
         let schedule_page = SchedulePage::new();
 
         // Late-bound Weak<AppWindow> slot so ChatPage and TopBar reuse the
@@ -72,25 +80,38 @@ impl AppWindow {
             let self_weak = self_weak.clone();
             Rc::new(move || {
                 if let Some(win) = self_weak.borrow().upgrade() {
-                    win.refresh_from_backend();
+                    win.refresh_from_backend(false);
                 }
             })
         };
 
-        let chat_page = ChatPage::new(api.clone(), active_user_id.clone(), {
-            let trigger = trigger_refresh.clone();
-            move || trigger()
-        });
+        let chat_page = ChatPage::new(
+            api.clone(),
+            active_user_id.clone(),
+            agent.clone(),
+            profile.clone(),
+            suppress_autohide.clone(),
+            {
+                let trigger = trigger_refresh.clone();
+                move || trigger()
+            },
+        );
 
         stack.add_named(chat_page.widget(), Some(Page::Chat.stack_name()));
         stack.add_named(schedule_page.widget(), Some(Page::Schedule.stack_name()));
         stack.set_visible_child_name(Page::Chat.stack_name());
 
+        let integrations_status = format!(
+            "LLM: {}\n{}",
+            agent.endpoint_summary(),
+            ContextFeed::from_env().status_summary()
+        );
+
         // One shared TopBar instance used for both Chat and Schedule pages
         let top_bar = {
             let stack = stack.clone();
             let trigger = trigger_refresh.clone();
-            TopBar::new(Page::Chat, move |page| {
+            TopBar::new(Page::Chat, profile, integrations_status, move |page| {
                 stack.set_visible_child_name(page.stack_name());
                 if page == Page::Schedule {
                     trigger();
@@ -118,6 +139,7 @@ impl AppWindow {
             schedule_page,
             _top_bar: top_bar,
             hidden_at: Cell::new(None),
+            suppress_autohide,
         });
         *self_weak.borrow_mut() = Rc::downgrade(&app_window);
 
@@ -136,11 +158,11 @@ impl AppWindow {
             app_window.window.add_controller(keys);
         }
 
-        // Clicking outside hides the popup
+        // Clicking outside hides the popup (paused while native PDF FileDialog is open)
         {
             let w = app_window.clone();
             app_window.window.connect_is_active_notify(move |win| {
-                if !win.is_active() && win.is_visible() {
+                if !win.is_active() && win.is_visible() && !w.suppress_autohide.get() {
                     w.hide();
                     w.hidden_at.set(Some(Instant::now()));
                 }
@@ -170,11 +192,13 @@ impl AppWindow {
         self.load_css();
         self.window.present();
         self.chat_page.focus_input();
-        self.refresh_from_backend();
+        self.refresh_from_backend(true);
     }
 
     /// Fetches the active user, tasks, and events from the Go backend without blocking GTK.
-    pub fn refresh_from_backend(self: &Rc<Self>) {
+    /// When `trigger_context_sync` is true (on popup open), also runs Kumo's on-open
+    /// 30-day ContextFeed sync.
+    pub fn refresh_from_backend(self: &Rc<Self>, trigger_context_sync: bool) {
         let api = self.api.clone();
         let cached_uid = self.active_user_id.get();
         let win = self.clone();
@@ -200,11 +224,14 @@ impl AppWindow {
                         tasks.len(),
                         events.len()
                     ));
-                    win.schedule_page.set_events(events);
+                    win.schedule_page.set_schedule_data(events, tasks);
+                    if trigger_context_sync {
+                        win.chat_page.sync_context_on_open(user.id);
+                    }
                 }
                 Ok(Err(_)) | Err(_) => {
                     win.chat_page
-                        .set_status_hint("Offline · showing placeholder data");
+                        .set_status_hint("Offline · backend unreachable");
                 }
             }
         });

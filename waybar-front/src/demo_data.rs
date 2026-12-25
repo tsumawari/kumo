@@ -10,6 +10,7 @@ use crate::model::{
     PeriodCursor, Proposal, ScheduleView, Sender, Task,
 };
 
+#[allow(dead_code)]
 pub fn initial_messages() -> Vec<ChatMessage> {
     vec![
         ChatMessage {
@@ -30,6 +31,7 @@ pub fn initial_messages() -> Vec<ChatMessage> {
     ]
 }
 
+#[allow(dead_code)]
 pub fn initial_proposals() -> Vec<Proposal> {
     let now = glib::DateTime::now_local().expect("local time");
     let tomorrow = now.add_days(1).unwrap_or(now.clone());
@@ -74,6 +76,7 @@ pub fn initial_proposals() -> Vec<Proposal> {
     ]
 }
 
+#[allow(dead_code)]
 pub fn placeholder_reply(prompt: &str) -> String {
     let snippet = prompt.trim();
     if snippet.is_empty() {
@@ -163,6 +166,7 @@ fn build_daily_week(cursor: PeriodCursor) -> CalendarSpec {
             subheader: fmt_dt(&day, "%-d"),
             is_current: is_today,
             blocks,
+            deadlines: Vec::new(),
         });
     }
 
@@ -216,6 +220,7 @@ fn build_weekly_month(cursor: PeriodCursor) -> CalendarSpec {
             subheader: format!("{month_short} {range}"),
             is_current: same_month && idx == current_week_idx,
             blocks,
+            deadlines: Vec::new(),
         });
     }
 
@@ -276,6 +281,7 @@ fn build_monthly_year(cursor: PeriodCursor) -> CalendarSpec {
             subheader: format!("{year}"),
             is_current: same_year && idx == current_month_idx,
             blocks,
+            deadlines: Vec::new(),
         });
     }
 
