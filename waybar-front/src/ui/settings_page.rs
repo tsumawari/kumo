@@ -38,15 +38,17 @@ pub struct SettingsPage {
 }
 
 impl SettingsPage {
-    pub fn new<F>(
+    pub fn new<F, M>(
         api: ApiClient,
         active_user_id: Rc<Cell<Option<u64>>>,
         profile: Rc<RefCell<UserProfile>>,
         integrations_status: String,
         on_clear_chat: F,
+        on_scan_now: M,
     ) -> Rc<Self>
     where
         F: Fn() + 'static,
+        M: Fn() + 'static,
     {
         let grid = gtk::Grid::new();
         grid.add_css_class("settings-page");
@@ -95,7 +97,7 @@ impl SettingsPage {
 
         llm_card.append(&setting_row("Past context lookback (days)", &past_spin));
         llm_card.append(&setting_row("Future schedule lookahead (days)", &future_spin));
-        llm_card.append(&setting_row("Auto-sync Beeper/Gmail on open", &auto_sync_switch));
+        llm_card.append(&setting_row("Auto-sync once/day on first open", &auto_sync_switch));
         llm_card.append(&setting_row("LLM temperature", &temp_spin));
         llm_card.append(&setting_row("Max reply tokens", &max_tok_spin));
 
@@ -115,6 +117,17 @@ impl SettingsPage {
             .build();
         left_status.add_css_class("settings-feedback");
 
+        let scan_now_btn = gtk::Button::with_label("Scan Now");
+        scan_now_btn.add_css_class("settings-secondary-btn");
+        scan_now_btn.set_cursor_from_name(Some("pointer"));
+        {
+            let status = left_status.clone();
+            scan_now_btn.connect_clicked(move |_| {
+                on_scan_now();
+                status.set_label("Scanning recent Beeper & Gmail messages…");
+            });
+        }
+
         let clear_chat_btn = gtk::Button::with_label("Clear Chat");
         clear_chat_btn.add_css_class("settings-secondary-btn");
         clear_chat_btn.set_cursor_from_name(Some("pointer"));
@@ -126,7 +139,7 @@ impl SettingsPage {
             });
         }
 
-        let save_assistant_btn = gtk::Button::with_label("Save Assistant Settings");
+        let save_assistant_btn = gtk::Button::with_label("Save");
         save_assistant_btn.add_css_class("chat-send-btn");
         save_assistant_btn.set_cursor_from_name(Some("pointer"));
         {
@@ -140,12 +153,14 @@ impl SettingsPage {
             let max_tok_spin = max_tok_spin.clone();
             let status = left_status.clone();
             save_assistant_btn.connect_clicked(move |_| {
+                let prev_sync_date = profile.borrow().last_auto_sync_date.clone();
                 let updated = UserProfile {
                     description: read_text_view(&bio_tv),
                     system_prompt_extra: read_text_view(&sys_tv),
                     context_past_days: past_spin.value() as i32,
                     context_future_days: future_spin.value() as i32,
                     auto_sync_on_open: auto_sync_switch.is_active(),
+                    last_auto_sync_date: prev_sync_date,
                     temperature: temp_spin.value() as f32,
                     max_tokens: max_tok_spin.value() as u32,
                 };
@@ -159,8 +174,9 @@ impl SettingsPage {
             });
         }
 
-        let left_actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        let left_actions = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         left_actions.append(&left_status);
+        left_actions.append(&scan_now_btn);
         left_actions.append(&clear_chat_btn);
         left_actions.append(&save_assistant_btn);
 

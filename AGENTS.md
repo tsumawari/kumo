@@ -43,7 +43,7 @@ Kumo is a Waybar-integrated AI task & calendar assistant composed of:
 | `src/api/tasks.rs` | Task API calls: `get_user_tasks`, `get_user_tasks_in_range`, `get_task`, `add_task`, `delete_task`, `update_task` + DRY single-attribute wrappers (`update_task_{title,category,deadline,enjoyment,priority,work_time,finished}`). |
 | `src/api/events.rs` | Event API calls: `get_user_events`, `get_user_events_in_range`, `get_event`, `add_event`, `delete_event`, `update_event` + DRY single-attribute wrappers (`update_event_{title,category,start,end,priority}`). |
 | `src/api/weights.rs` | Per-user weights API calls (`UserWeights`, `get_user_weights`, `update_user_weights`, `reset_user_weights`). |
-| `src/profile.rs` | `UserProfile` persisted to `~/.config/kumo/profile.json` (personality/priorities, custom system prompt context, rolling context window days, auto-sync toggle, LLM temperature & max tokens). |
+| `src/profile.rs` | `UserProfile` persisted to `~/.config/kumo/profile.json` (personality/priorities, custom system prompt context, rolling context window days, once-per-day auto-sync toggle + `last_auto_sync_date`, LLM temperature & max tokens). |
 | `src/secrets.rs` | Plain `KEY=value` secrets loader (`~/.config/kumo/secrets`) called at startup before GTK init so Waybar-launched instances pick up Beeper/Gmail/LLM tokens. |
 | `src/pdf.rs` | `ParsedPdf` PDF-to-text extractor (`pdf-extract`) formatting imported PDFs for silent injection into Kumo's LLM context. |
 | `src/context/mod.rs` | Unified JSON `ContextItem`, `ContextSnapshot` (compact JSON), `ContextSource` trait, and stateless rolling `-3d / +14d` `ContextFeed`. |
@@ -61,7 +61,7 @@ Kumo is a Waybar-integrated AI task & calendar assistant composed of:
 | `src/ui/window.rs` | `AppWindow`: layer-shell overlay (`980×640`, namespace `"kumo"`), single shared `TopBar` + `gtk::Stack`, background `ApiClient` + on-open `ContextFeed` sync, auto-hide suppression during PDF picker, CSS hot-reload. |
 | `src/ui/segmented_toggle.rs` | Reusable pill-shaped `SegmentedToggle<T>` — used for **both** `Chat \| Schedule` and `Daily \| Weekly \| Monthly`. |
 | `src/ui/top_bar.rs` | Single shared top bar (`Chat \| Schedule` toggle on left, `Settings` toggle button on right) mounted once across all pages. |
-| `src/ui/settings_page.rs` | Full 2-column Settings view: custom system prompt context, personality/priorities, rolling context window & LLM controls, Clear Chat, and all 10 live backend gate/priority weights (`Save & Recalculate` / `Reset Defaults`). |
+| `src/ui/settings_page.rs` | Full 2-column Settings view: custom system prompt context, personality/priorities, rolling context window & LLM controls, manual `Scan Now` + `Clear Chat`, and all 10 live backend gate/priority weights (`Save & Recalculate` / `Reset Defaults`). |
 | `src/ui/logo.rs` | `KumoLogo`: fixed-size `DrawingArea` rendering `kumo-logo.png` with Cairo `Filter::Nearest` so pixel art stays sharp without inflating parent grids. |
 | `src/ui/proposal_card.rs` | Reusable `ProposalCard` supporting Task, Schedule Event, and Delete Event cards with Accept/Add and Cancel buttons. |
 | `src/ui/proposal_queue.rs` | Scrollable session-only `ProposalQueue` (`push`, `set_busy`, `remove`) managing `ProposalCard` items and count badge. |

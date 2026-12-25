@@ -117,6 +117,15 @@ impl AppWindow {
                 let chat = chat_page.clone();
                 move || chat.clear_history()
             },
+            {
+                let chat = chat_page.clone();
+                let uid_cell = active_user_id.clone();
+                move || {
+                    if let Some(uid) = uid_cell.get() {
+                        chat.sync_context_on_open(uid, true);
+                    }
+                }
+            },
         );
 
         stack.add_named(chat_page.widget(), Some(Page::Chat.stack_name()));
@@ -293,7 +302,7 @@ impl AppWindow {
                     ));
                     win.schedule_page.set_schedule_data(events, tasks);
                     if trigger_context_sync {
-                        win.chat_page.sync_context_on_open(user.id);
+                        win.chat_page.sync_context_on_open(user.id, false);
                     }
                 }
                 Ok(Err(_)) | Err(_) => {

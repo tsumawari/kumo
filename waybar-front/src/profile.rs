@@ -4,7 +4,8 @@
 //! - `description`: user personality & priorities (helps Kumo infer task priority/enjoyment)
 //! - `system_prompt_extra`: custom extra instructions/context appended to Kumo's system prompt
 //! - `context_past_days` / `context_future_days`: rolling window for Beeper, Gmail, tasks & events
-//! - `auto_sync_on_open`: whether opening Kumo auto-scans recent Beeper/Gmail messages
+//! - `auto_sync_on_open`: whether the first open each day auto-scans Beeper/Gmail
+//! - `last_auto_sync_date`: local `YYYY-MM-DD` of the last completed daily scan
 //! - `temperature` / `max_tokens`: LLM generation settings passed to Basalt
 
 use serde::{Deserialize, Serialize};
@@ -39,6 +40,8 @@ pub struct UserProfile {
     pub context_future_days: i32,
     #[serde(default = "default_auto_sync")]
     pub auto_sync_on_open: bool,
+    #[serde(default)]
+    pub last_auto_sync_date: Option<String>,
     #[serde(default = "default_temperature")]
     pub temperature: f32,
     #[serde(default = "default_max_tokens")]
@@ -53,6 +56,7 @@ impl Default for UserProfile {
             context_past_days: default_past_days(),
             context_future_days: default_future_days(),
             auto_sync_on_open: default_auto_sync(),
+            last_auto_sync_date: None,
             temperature: default_temperature(),
             max_tokens: default_max_tokens(),
         }

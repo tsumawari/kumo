@@ -359,11 +359,10 @@ impl ChatPage {
         );
     }
 
-    /// Runs on every popup open: collects the rolling past-Nd messages/emails
-    /// and [-past, +future] tasks/events JSON snapshot, updates chat context,
-    /// and if auto-sync is enabled and external messages exist, asks Kumo to
-    /// queue any new tasks/events found in them.
-    pub fn sync_context_on_open(self: &Rc<Self>, user_id: u64) {
+    /// Runs on popup open: always refreshes lightweight backend tasks/events for
+    /// chat context, and runs the full Beeper/Gmail + LLM scan at most **once per
+    /// local calendar day** (or whenever `force_scan` is true via Settings → Scan Now).
+    pub fn sync_context_on_open(self: &Rc<Self>, user_id: u64, force_scan: bool) {
         if self.sync_in_flight.get() {
             return;
         }
@@ -372,6 +371,12 @@ impl ChatPage {
         let api = self.api.clone();
         let agent = self.agent.clone();
         let profile = self.profile.borrow().clone();
+        let today = current_ymd();
+        let should_scan = force_scan
+            || (profile.auto_sync_on_open && profile.last_auto_sync_date.as_deref() != Some(&today));
+        if should_scan {
+            self.set_status_hint("Scanning recent Beeper & Gmail messages…");
+        }
         let page = self.clone();
 
         glib::spawn_future_local(async move {
@@ -382,8 +387,9 @@ impl ChatPage {
                     user_id,
                     profile.context_past_days,
                     profile.context_future_days,
+                    should_scan,
                 );
-                let llm_outcome = if profile.auto_sync_on_open && snapshot.has_messages() {
+                let llm_outcome = if should_scan && snapshot.has_messages() {
                     Some(agent.run_context_sync(&snapshot, &profile, &api, Some(user_id)))
                 } else {
                     None
@@ -405,33 +411,52 @@ impl ChatPage {
                 page.set_status_hint(&format!("Context note: {}", warnings.join(" · ")));
             }
 
-            if let Some(outcome) = llm_outcome {
-                match outcome {
-                    Ok(res) => {
-                        let count = res.proposals.len();
-                        for p in res.proposals {
-                            page.queue.push(p);
-                        }
-                        if count > 0 {
-                            append_bubble(
-                                &page.messages_box,
-                                &ChatMessage {
-                                    sender: Sender::Kumo,
-                                    body: format!(
-                                        "Scanned {msg_count} recent message(s) and queued {count} item(s) for review.\n{}",
-                                        res.reply
-                                    ),
-                                    timestamp: current_hhmm(),
-                                },
-                            );
-                        }
+            if !should_scan {
+                return;
+            }
+
+            match llm_outcome {
+                Some(Ok(res)) => {
+                    page.record_daily_sync_completed(&today);
+                    let count = res.proposals.len();
+                    for p in res.proposals {
+                        page.queue.push(p);
                     }
-                    Err(err) => {
-                        page.set_status_hint(&format!("Context sync skipped ({err})"));
+                    if count > 0 {
+                        append_bubble(
+                            &page.messages_box,
+                            &ChatMessage {
+                                sender: Sender::Kumo,
+                                body: format!(
+                                    "Daily scan: checked {msg_count} recent message(s) and queued {count} item(s) for review.\n{}",
+                                    res.reply
+                                ),
+                                timestamp: current_hhmm(),
+                            },
+                        );
+                    }
+                    page.set_status_hint(&format!(
+                        "Daily scan complete ({msg_count} msg(s), {count} queued)"
+                    ));
+                }
+                Some(Err(err)) => {
+                    page.set_status_hint(&format!("Context sync skipped ({err})"));
+                }
+                None => {
+                    // No messages found in window; mark today done so we don't keep polling on reopen.
+                    page.record_daily_sync_completed(&today);
+                    if warnings.is_empty() {
+                        page.set_status_hint("Daily scan complete (no recent messages)");
                     }
                 }
             }
         });
+    }
+
+    fn record_daily_sync_completed(&self, today: &str) {
+        let mut prof = self.profile.borrow_mut();
+        prof.last_auto_sync_date = Some(today.to_string());
+        let _ = prof.save();
     }
 
     fn refresh_send_sensitivity(&self) {
@@ -615,6 +640,7 @@ impl ChatPage {
                         uid,
                         profile.context_past_days,
                         profile.context_future_days,
+                        false,
                     );
                     Some(snap)
                 }
@@ -748,6 +774,13 @@ fn append_bubble(container: &gtk::Box, msg: &ChatMessage) -> gtk::Label {
 fn current_hhmm() -> String {
     glib::DateTime::now_local()
         .and_then(|d| d.format("%H:%M"))
+        .map(|s| s.to_string())
+        .unwrap_or_default()
+}
+
+fn current_ymd() -> String {
+    glib::DateTime::now_local()
+        .and_then(|d| d.format("%Y-%m-%d"))
         .map(|s| s.to_string())
         .unwrap_or_default()
 }

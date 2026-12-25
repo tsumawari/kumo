@@ -98,14 +98,16 @@ impl ContextFeed {
         Self { sources }
     }
 
-    /// Collects the rolling context window (`[-past_days, +future_days]` tasks/events and
-    /// past `past_days` messages/emails) without filtering previously seen IDs.
+    /// Collects the rolling context window (`[-past_days, +future_days]` tasks/events and,
+    /// when `include_messages` is true, past `past_days` Beeper/Gmail messages/emails)
+    /// without filtering previously seen IDs.
     pub fn collect_window(
         &self,
         api: &ApiClient,
         user_id: u64,
         past_days: i32,
         future_days: i32,
+        include_messages: bool,
     ) -> (ContextSnapshot, Vec<String>) {
         let past_days = past_days.clamp(1, 30);
         let future_days = future_days.clamp(1, 90);
@@ -117,16 +119,18 @@ impl ContextFeed {
         let mut messages = Vec::new();
         let mut warnings = Vec::new();
 
-        for src in &self.sources {
-            if !src.is_configured() {
-                continue;
+        if include_messages {
+            for src in &self.sources {
+                if !src.is_configured() {
+                    continue;
+                }
+                match src.fetch_since(since_unix) {
+                    Ok(mut items) => messages.append(&mut items),
+                    Err(err) => warnings.push(format!("{}: {err}", src.name())),
+                }
             }
-            match src.fetch_since(since_unix) {
-                Ok(mut items) => messages.append(&mut items),
-                Err(err) => warnings.push(format!("{}: {err}", src.name())),
-            }
+            messages.sort_by(|a, b| b.timestamp.cmp(&a.timestamp));
         }
-        messages.sort_by(|a, b| b.timestamp.cmp(&a.timestamp));
 
         let existing_tasks = match api.get_user_tasks_in_range(user_id, &past_dt, &future_dt) {
             Ok(tasks) => tasks.iter().map(task_to_context_item).collect(),
