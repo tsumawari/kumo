@@ -43,6 +43,7 @@
           ninja
           pkg-config
           shaderc
+          spirv-headers
           vulkan-headers
           vulkan-loader
           llvmPackages.libclang
@@ -58,6 +59,9 @@
         JAVA_HOME = "${pkgs.jdk21}";
         LIBCLANG_PATH = "${pkgs.llvmPackages.libclang.lib}/lib";
         VULKAN_INCLUDE_DIR = "${pkgs.vulkan-headers}/include";
+        VULKAN_GLSLC = "${pkgs.shaderc.bin}/bin/glslc";
+        SPIRV_HEADERS_DIR = "${pkgs.spirv-headers}/share/cmake/SPIRV-Headers";
+        SPIRV_HEADERS_INCLUDE_DIR = "${pkgs.spirv-headers}/include";
         GRADLE_OPTS = "-Dorg.gradle.project.android.aapt2FromMavenOverride=${androidSdk}/build-tools/${buildToolsVersion}/aapt2";
 
         shellHook = ''

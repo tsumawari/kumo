@@ -114,7 +114,7 @@ class LiteRtLmEngine {
                 val full = StringBuilder()
                 val conversation: Conversation = active.createConversation(convConfig)
                 conversation.use { conv ->
-                    conv.sendMessageAsync(promptText).collect { chunk ->
+                    conv.sendMessageStream(promptText).collect { chunk ->
                         val piece = chunk.toString()
                         if (piece.isNotEmpty()) {
                             full.append(piece)

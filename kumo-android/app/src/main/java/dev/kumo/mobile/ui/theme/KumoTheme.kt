@@ -75,8 +75,6 @@ val KumoColorScheme = lightColorScheme(
     surfaceVariant = KumoGlassCard,
     onSurfaceVariant = KumoInk.copy(alpha = 0.72f),
     surfaceTint = KumoSky,
-    surfaceDisabled = KumoGlassSubtle,
-    onSurfaceDisabled = KumoInk.copy(alpha = 0.38f),
 
     inverseSurface = KumoBlack,
     inverseOnSurface = KumoCloud,

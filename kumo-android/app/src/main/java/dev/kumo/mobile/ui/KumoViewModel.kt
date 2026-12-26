@@ -11,6 +11,7 @@ import dev.kumo.mobile.core.CalendarSpec
 import dev.kumo.mobile.core.ChatTurnDto
 import dev.kumo.mobile.core.ChatUiMessage
 import dev.kumo.mobile.core.GgufStatus
+import dev.kumo.mobile.core.KumoCoreNative
 import dev.kumo.mobile.core.KumoEvent
 import dev.kumo.mobile.core.KumoRepository
 import dev.kumo.mobile.core.KumoTask
@@ -100,7 +101,19 @@ class KumoViewModel(application: Application) : AndroidViewModel(application) {
         }
         refreshGgufStatus()
         syncWorkspace()
+        startLiveEventsWs(loaded.backendUrl)
         startBackgroundRefresh()
+    }
+
+    private fun startLiveEventsWs(backendUrl: String) {
+        if (backendUrl.isBlank()) return
+        KumoCoreNative.ensureLoaded()
+        KumoCoreNative.nativeStartEventsWs(
+            backendUrl,
+            KumoCoreNative.EventsWsCallback {
+                syncWorkspace(silent = true)
+            },
+        )
     }
 
     private fun startBackgroundRefresh() {
@@ -123,8 +136,12 @@ class KumoViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun updateSettings(updated: MobileSettings) {
+        val backendChanged = updated.backendUrl != _uiState.value.settings.backendUrl
         settingsStore.save(updated)
         _uiState.update { it.copy(settings = updated) }
+        if (backendChanged) {
+            startLiveEventsWs(updated.backendUrl)
+        }
     }
 
     fun updateHfToken(token: String) {
@@ -567,5 +584,6 @@ class KumoViewModel(application: Application) : AndroidViewModel(application) {
         super.onCleared()
         downloadJob?.cancel()
         pollJob?.cancel()
+        runCatching { KumoCoreNative.nativeStopEventsWs() }
     }
 }

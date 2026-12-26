@@ -2,6 +2,7 @@
 
 Kumo is a Waybar-integrated AI task & calendar assistant composed of:
 - `waybar-front/` — Native Rust + GTK4 + `gtk4-layer-shell` popup UI.
+- `kumo-android/` — Native Android (Kotlin + Jetpack Compose UI + Rust `kumo-core` JNI library with Google LiteRT-LM for Gemma 4 E2B/E4B, embedded `llama-cpp-2` Vulkan GGUF engine, and remote Basalt toggle).
 - `backend/` — Go REST API backend + PostgreSQL persistence (`pgx/v5`), containerized via `backend/Dockerfile` and root `docker-compose.yml`.
 - `tools/basalt-mcp/` — Local Rust stdio MCP server (`basalt-qwen`) bridging Antigravity to Qwen4-35B-A3B on Basalt (`http://127.0.0.1:28474/v1`, reasoning enabled).
 - `sketch/` — Gitignored throwaway prototype (do **not** add production code here).
@@ -99,6 +100,22 @@ Kumo is a Waybar-integrated AI task & calendar assistant composed of:
 | `internal/httpapi/respond.go` & `router.go` | Shared DRY JSON/error/path-ID helpers, `Store` interface, and stdlib `http.ServeMux` REST & WS router (`/health`, `/api/users/...`, `/api/users/{userID}/task-lists/{work,slack,top}`, `/api/users/{userID}/weights`, `/ws/{top-tasks,events}`, `/ws/users/{userID}/{top-tasks,events}`). |
 | `internal/httpapi/{user,task,task_list,event,weights,ws}_handler.go` | REST handlers (auto-refreshing + WS broadcasting on task, event, and weight mutations) and shared WebSocket upgrade handlers. |
 
+### `kumo-android/` (Native Android: Kotlin/Compose + Rust `kumo-core` JNI)
+
+| Path | Responsibility / Reusable Building Blocks |
+| --- | --- |
+| `flake.nix` / `build.sh` | Reproducible Nix Android toolchain (SDK 35, NDK 27, JDK 21, Gradle 8.14, Rustup, `cargo-ndk`, `shaderc`, Vulkan & SPIR-V headers) and one-command test + `.so` + APK builder. |
+| `rust/Cargo.toml` | Crate `kumo-core` (`rlib` + `cdylib` -> `libkumo_core.so`) with optional features `embedded-gguf` (`llama-cpp-2`) and `gguf-vulkan` (Android Vulkan GPU offloading). |
+| `rust/src/model/` | Pure `chrono`-based domain models (`BoundedRating`, `User`, `Task`, `CalendarEvent`, `UserWeights`, `UserProfile`, `Proposal`, `project_schedule` Daily/Weekly/Monthly). |
+| `rust/src/api/` | Go backend REST client (`ApiClient`, users, tasks, events, weights) with configurable LAN/Tailscale/WireGuard URL. |
+| `rust/src/ws.rs` & `pdf.rs` & `context.rs` | Reconnecting RFC 6455 WebSocket stream client (`/ws/events`), `ParsedPdf` (`pdf-extract`), and Gmail REST API v1 scanner. |
+| `rust/src/llm/` | Shared 6 Kumo tools (`tool_schemas.rs`, `tools.rs`), `KumoAgent` system prompt & multi-round tool loop (`agent.rs`), remote Basalt/OpenAI SSE client (`openai_client.rs`), and embedded `llama-cpp-2` GGUF engine (`gguf_engine.rs`). |
+| `rust/src/bridge.rs` & `jni_bridge.rs` | Host-testable JSON dispatch layer (`bridge.rs`) and thin Android JNI exports (`KumoCoreNative` + live `/ws/events` callback). |
+| `app/src/main/res/` | Crisp nearest-neighbor Android adaptive & legacy cloud launcher icons generated from `waybar-front/assets/kumo-logo.png` + Kumo sky-blue color palette. |
+| `app/src/main/java/dev/kumo/mobile/core/` | `KumoCoreNative.kt` JNI bindings, `Models.kt`, `SettingsStore.kt`, and coroutine `KumoRepository.kt`. |
+| `app/src/main/java/dev/kumo/mobile/llm/` | `LiteRtLmEngine.kt` (`litertlm-android` GPU/CPU delegate for Gemma 4 E2B/E4B `.litertlm`), `MobileLlmOrchestrator.kt`, and `ModelDownloader.kt` (Gemma 4 catalog downloader + Android SAF file importer). |
+| `app/src/main/java/dev/kumo/mobile/ui/` | Sky-blue frosted-glass `KumoTheme.kt`, reusable `SegmentedToggle.kt` / `GlassCard` / `KumoLogo` / `KumoTopBar`, `ProposalCard.kt`, `CalendarGrid.kt`, `ChatScreen.kt`, `ScheduleScreen.kt`, `SettingsScreen.kt`, `ModelSettingsCard.kt`, and `KumoViewModel.kt`. |
+
 ---
 
 ## Build, Test & Run
@@ -111,6 +128,9 @@ nix develop ./waybar-front --command cargo test --manifest-path ./waybar-front/C
 
 # Frontend release build (used by toggle.sh)
 nix develop ./waybar-front --command cargo build --release --manifest-path ./waybar-front/Cargo.toml
+
+# Android full build & test (Rust kumo-core tests + Vulkan arm64-v8a .so + JUnit + debug APK)
+./kumo-android/build.sh debug
 
 # Backend unit tests (model + HTTP API)
 nix develop ./backend --command sh -c 'cd backend && go test ./...'

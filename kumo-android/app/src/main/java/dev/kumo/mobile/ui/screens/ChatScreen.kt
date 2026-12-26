@@ -121,7 +121,7 @@ fun ChatScreen(
                 proposals.forEach { proposal ->
                     ProposalCard(
                         proposal = proposal,
-                        isBusy = busyProposalIds.contains(proposal.id),
+                        isBusy = busyProposalIds.contains(proposal.proposalId),
                         onAccept = { onAcceptProposal(proposal) },
                         onCancel = { onCancelProposal(proposal) }
                     )
@@ -331,7 +331,7 @@ private fun MessageBubble(message: ChatUiMessage) {
                 )
             }
             message.meta
-                ?.takeIf { it.isNotBlank() }
+                .takeIf { it.isNotBlank() }
                 ?.let { meta ->
                     Text(
                         text = meta,
@@ -355,7 +355,7 @@ private fun PdfChip(pdf: AttachedPdf, onRemove: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(
-            text = pdf.name,
+            text = pdf.fileName,
             color = KumoInk,
             fontSize = 12.sp,
             fontWeight = FontWeight.Medium

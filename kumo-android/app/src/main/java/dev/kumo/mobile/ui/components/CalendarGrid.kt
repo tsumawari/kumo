@@ -210,11 +210,11 @@ private fun UnitDividers(units: Int, rowHeight: Dp) {
 
 @Composable
 private fun EventBlockView(block: CalendarBlock, rowHeight: Dp) {
-    val height = (block.end - block.start).coerceAtLeast(0.45) * rowHeight
+    val height = ((block.end - block.start).coerceAtLeast(0.45) * rowHeight.value).dp
     Box(
         Modifier
             .fillMaxWidth()
-            .offset(y = (block.start * rowHeight).dp)
+            .offset(y = (block.start * rowHeight.value).dp)
             .padding(horizontal = 2.dp, vertical = 1.dp)
             .height(height)
             .clip(RoundedCornerShape(10.dp))
@@ -248,7 +248,7 @@ private fun DeadlineMarkerView(deadline: DeadlineMarker, rowHeight: Dp) {
     Box(
         Modifier
             .fillMaxWidth()
-            .offset(y = (deadline.unitPos * rowHeight).dp)
+            .offset(y = (deadline.unitPos * rowHeight.value).dp)
     ) {
         Box(
             Modifier
@@ -279,7 +279,7 @@ private fun NowMarkerView(unitPos: Double, rowHeight: Dp) {
     Box(
         Modifier
             .fillMaxWidth()
-            .offset(y = (unitPos * rowHeight).dp)
+            .offset(y = (unitPos * rowHeight.value).dp)
     ) {
         Box(
             Modifier
@@ -301,5 +301,4 @@ private fun EventTone.tint(): Color = when (this) {
     EventTone.DEEP -> KumoDeep
     EventTone.SKY -> KumoSky
     EventTone.MINT -> KumoMint
-    else -> KumoDeep
 }

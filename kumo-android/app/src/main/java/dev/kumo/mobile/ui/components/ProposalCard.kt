@@ -15,6 +15,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -51,16 +54,23 @@ private fun ProposalDto.badgeColors(): Pair<Color, Color> = when (kind) {
     else -> Color.White.copy(alpha = 0.85f) to KumoDeep
 }
 
+private fun ProposalDto.displayTitle(): String =
+    (task?.title ?: event?.title).orEmpty().ifBlank { "Untitled proposal" }
+
 private fun ProposalDto.metadataLine(): String {
     val muted = mutableListOf<String>()
-    if (category.isNotBlank()) muted += category
-    if (kind == "task") {
-        if (deadline.isNotBlank()) muted += deadline
-        if (workTimeHours > 0.0) muted += String.format("%.1fh", workTimeHours)
-        if (priority > 0) muted += "P$priority"
-    } else {
-        if (start.isNotBlank() || end.isNotBlank()) muted += "$start–$end"
-        if (priority > 0) muted += "P$priority"
+    val t = task
+    val ev = event
+    if (kind == "task" && t != null) {
+        if (t.category.isNotBlank()) muted += t.category
+        if (t.deadline.isNotBlank()) muted += t.deadline
+        if (t.workTimeHours > 0.0) muted += String.format("%.1fh", t.workTimeHours)
+        if (t.priority > 0) muted += "P${t.priority}"
+        if (t.enjoyment > 0) muted += "E${t.enjoyment}"
+    } else if (ev != null) {
+        if (ev.category.isNotBlank()) muted += ev.category
+        if (ev.start.isNotBlank() || ev.end.isNotBlank()) muted += "${ev.start}–${ev.end}"
+        if (ev.priority > 0) muted += "P${ev.priority}"
     }
     return muted.joinToString(" · ")
 }
@@ -102,7 +112,7 @@ fun ProposalCard(
         Spacer(Modifier.height(8.dp))
 
         Text(
-            text = proposal.title.ifBlank { "Untitled proposal" },
+            text = proposal.displayTitle(),
             color = KumoInk,
             fontSize = 15.sp,
             fontWeight = FontWeight.Bold,
@@ -231,10 +241,7 @@ fun ProposalQueueBanner(
         }
         Spacer(Modifier.weight(1f))
         Icon(
-            imageVector = if (expanded)
-                androidx.compose.material.icons.Icons.Default.KeyboardArrowUp
-            else
-                androidx.compose.material.icons.Icons.Default.KeyboardArrowDown,
+            imageVector = if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
             contentDescription = if (expanded) "Collapse queue" else "Expand queue",
             tint = KumoInk.copy(alpha = 0.74f)
         )
@@ -244,7 +251,7 @@ fun ProposalQueueBanner(
 @Composable
 fun ProposalQueueColumn(
     proposals: List<ProposalDto>,
-    busyId: String?,
+    busyIds: Set<Long>,
     onAccept: (ProposalDto) -> Unit,
     onCancel: (ProposalDto) -> Unit,
     modifier: Modifier = Modifier
@@ -256,7 +263,7 @@ fun ProposalQueueColumn(
         proposals.forEach { proposal ->
             ProposalCard(
                 proposal = proposal,
-                isBusy = busyId == proposal.id,
+                isBusy = busyIds.contains(proposal.proposalId),
                 onAccept = { onAccept(proposal) },
                 onCancel = { onCancel(proposal) }
             )
@@ -268,7 +275,7 @@ fun ProposalQueueColumn(
 fun ProposalQueueSheet(
     proposals: List<ProposalDto>,
     expanded: Boolean,
-    busyId: String?,
+    busyIds: Set<Long>,
     onToggle: () -> Unit,
     onAccept: (ProposalDto) -> Unit,
     onCancel: (ProposalDto) -> Unit,
@@ -286,7 +293,7 @@ fun ProposalQueueSheet(
         if (expanded && proposals.isNotEmpty()) {
             ProposalQueueColumn(
                 proposals = proposals,
-                busyId = busyId,
+                busyIds = busyIds,
                 onAccept = onAccept,
                 onCancel = onCancel
             )

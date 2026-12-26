@@ -37,9 +37,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.kumo.mobile.core.GgufStatus
 import dev.kumo.mobile.core.MobileSettings
-import dev.kumo.mobile.core.ModelFormat
 import dev.kumo.mobile.core.UserWeights
 import dev.kumo.mobile.llm.ModelCatalogEntry
+import dev.kumo.mobile.llm.ModelFormat
 import dev.kumo.mobile.ui.components.GlassCard
 import dev.kumo.mobile.ui.components.ModelSettingsCard
 import dev.kumo.mobile.ui.theme.KumoBlack
@@ -91,13 +91,15 @@ fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         // 1) Go Backend Connection
-        GlassCard(title = "Go Backend Connection") {
+        GlassCard {
+            Text("Go Backend Connection", color = KumoInk, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            Spacer(Modifier.height(8.dp))
             OutlinedTextField(
                 value = settings.backendUrl,
                 onValueChange = { onUpdateSettings(settings.copy(backendUrl = it)) },
                 modifier = Modifier.fillMaxWidth(),
-                label = { Text("Backend URL", color = KumoCloud.copy(alpha = 0.7f)) },
-                placeholder = { Text("http://<lan-or-tailscale-ip>:47821", color = KumoInk) },
+                label = { Text("Backend URL", color = KumoInk.copy(alpha = 0.7f)) },
+                placeholder = { Text("http://<lan-or-tailscale-ip>:47821", color = KumoInk.copy(alpha = 0.5f)) },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
                 colors = fieldColors(),
@@ -116,8 +118,6 @@ fun SettingsScreen(
         // 2) Model & engine configuration
         ModelSettingsCard(
             settings = settings,
-            weights = weights,
-            isConnected = isConnected,
             ggufStatus = ggufStatus,
             liteRtStatusLabel = liteRtStatusLabel,
             localModels = localModels,
@@ -135,12 +135,14 @@ fun SettingsScreen(
         )
 
         // 3) Assistant Profile, Context & Gmail
-        GlassCard(title = "Assistant Profile, Context & Gmail") {
+        GlassCard {
+            Text("Assistant Profile, Context & Gmail", color = KumoInk, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            Spacer(Modifier.height(8.dp))
             OutlinedTextField(
                 value = settings.profile.description,
                 onValueChange = { onUpdateSettings(settings.copy(profile = settings.profile.copy(description = it))) },
                 modifier = Modifier.fillMaxWidth(),
-                label = { Text("Profile description", color = KumoCloud.copy(alpha = 0.7f)) },
+                label = { Text("Profile description", color = KumoInk.copy(alpha = 0.7f)) },
                 minLines = 2,
                 maxLines = 4,
                 shape = RoundedCornerShape(14.dp),
@@ -151,7 +153,7 @@ fun SettingsScreen(
                 value = settings.profile.systemPromptExtra,
                 onValueChange = { onUpdateSettings(settings.copy(profile = settings.profile.copy(systemPromptExtra = it))) },
                 modifier = Modifier.fillMaxWidth(),
-                label = { Text("Extra system prompt", color = KumoCloud.copy(alpha = 0.7f)) },
+                label = { Text("Extra system prompt", color = KumoInk.copy(alpha = 0.7f)) },
                 minLines = 3,
                 maxLines = 6,
                 shape = RoundedCornerShape(14.dp),
@@ -161,14 +163,14 @@ fun SettingsScreen(
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 NumberField(
                     label = "Past days",
-                    value = settings.contextPastDays,
-                    onCommit = { onUpdateSettings(settings.copy(contextPastDays = it)) },
+                    value = settings.profile.contextPastDays,
+                    onCommit = { onUpdateSettings(settings.copy(profile = settings.profile.copy(contextPastDays = it.toInt().coerceIn(1, 30)))) },
                     modifier = Modifier.weight(1f),
                 )
                 NumberField(
                     label = "Future days",
-                    value = settings.contextFutureDays,
-                    onCommit = { onUpdateSettings(settings.copy(contextFutureDays = it)) },
+                    value = settings.profile.contextFutureDays,
+                    onCommit = { onUpdateSettings(settings.copy(profile = settings.profile.copy(contextFutureDays = it.toInt().coerceIn(1, 90)))) },
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -176,14 +178,14 @@ fun SettingsScreen(
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 NumberField(
                     label = "Temperature",
-                    value = settings.temperature,
-                    onCommit = { onUpdateSettings(settings.copy(temperature = it)) },
+                    value = settings.profile.temperature,
+                    onCommit = { onUpdateSettings(settings.copy(profile = settings.profile.copy(temperature = it.toFloat().coerceIn(0f, 2f)))) },
                     modifier = Modifier.weight(1f),
                 )
                 NumberField(
                     label = "Max tokens",
-                    value = settings.maxTokens,
-                    onCommit = { onUpdateSettings(settings.copy(maxTokens = it)) },
+                    value = settings.profile.maxTokens,
+                    onCommit = { onUpdateSettings(settings.copy(profile = settings.profile.copy(maxTokens = it.toInt().coerceIn(128, 8192)))) },
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -192,7 +194,7 @@ fun SettingsScreen(
                 value = settings.gmail.accessToken,
                 onValueChange = { onUpdateSettings(settings.copy(gmail = settings.gmail.copy(accessToken = it))) },
                 modifier = Modifier.fillMaxWidth(),
-                label = { Text("Gmail access token (optional)", color = KumoCloud.copy(alpha = 0.7f)) },
+                label = { Text("Gmail access token (optional)", color = KumoInk.copy(alpha = 0.7f)) },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
                 colors = fieldColors(),
@@ -204,7 +206,9 @@ fun SettingsScreen(
         }
 
         // 4) Backend Gate & Priority Weights
-        GlassCard(title = "Backend Gate & Priority Weights") {
+        GlassCard {
+            Text("Backend Gate & Priority Weights", color = KumoInk, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            Spacer(Modifier.height(8.dp))
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 WeightRow(
                     leftLabel = "Importance weight",

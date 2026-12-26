@@ -24,6 +24,10 @@ object KumoCoreNative {
         fun onToken(delta: String)
     }
 
+    fun interface EventsWsCallback {
+        fun onEventFrame(payloadJson: String)
+    }
+
     @JvmStatic external fun nativeInitLogger()
     @JvmStatic external fun nativeCheckHealth(backendUrl: String): String
     @JvmStatic external fun nativeLoadWorkspace(backendUrl: String): String
@@ -39,4 +43,6 @@ object KumoCoreNative {
     @JvmStatic external fun nativeGgufStatus(): String
     @JvmStatic external fun nativeGgufLoad(cfgJson: String): String
     @JvmStatic external fun nativeGgufUnload(): String
+    @JvmStatic external fun nativeStartEventsWs(backendUrl: String, callback: EventsWsCallback)
+    @JvmStatic external fun nativeStopEventsWs()
 }

@@ -156,12 +156,12 @@ fun KumoTopBar(
     onSelectPage: (AppPage) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var settingsOpen by remember { mutableStateOf(false) }
+    val settingsOpen = activePage == AppPage.SETTINGS
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 4.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
@@ -169,7 +169,7 @@ fun KumoTopBar(
             KumoLogo(size = 34.dp)
             Spacer(Modifier.width(10.dp))
             SegmentedToggle(
-                options = listOf(AppPage.Chat to "Chat", AppPage.Schedule to "Schedule"),
+                options = listOf(AppPage.CHAT to "Chat", AppPage.SCHEDULE to "Schedule"),
                 selected = activePage,
                 onSelect = onSelectPage
             )
@@ -186,7 +186,12 @@ fun KumoTopBar(
                     .border(1.dp, Color.White.copy(alpha = 0.65f), PillShape)
             )
             Spacer(Modifier.width(10.dp))
-            SettingsToggleButton(checked = settingsOpen, onToggle = { settingsOpen = !settingsOpen })
+            SettingsToggleButton(
+                checked = settingsOpen,
+                onToggle = {
+                    onSelectPage(if (settingsOpen) AppPage.CHAT else AppPage.SETTINGS)
+                }
+            )
         }
     }
 }

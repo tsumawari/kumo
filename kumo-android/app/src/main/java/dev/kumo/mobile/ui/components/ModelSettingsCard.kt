@@ -1,5 +1,6 @@
 package dev.kumo.mobile.ui.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,9 +10,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.Button
@@ -32,9 +31,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.kumo.mobile.core.GgufStatus
+import dev.kumo.mobile.core.LlmBackendMode
 import dev.kumo.mobile.core.MobileSettings
-import dev.kumo.mobile.llm.GgufStatus
-import dev.kumo.mobile.llm.LlmMode
 import dev.kumo.mobile.llm.ModelCatalogEntry
 import dev.kumo.mobile.llm.ModelFormat
 import dev.kumo.mobile.llm.RECOMMENDED_MODELS
@@ -71,9 +70,9 @@ fun ModelSettingsCard(
     modifier: Modifier = Modifier,
 ) {
     val localFormat = when (settings.llmMode) {
-        LlmMode.LITE_RT_LM -> ModelFormat.LITERT_LM
-        LlmMode.EMBEDDED_GGUF -> ModelFormat.GGUF
-        else -> null
+        LlmBackendMode.LITE_RT_LM -> ModelFormat.LITERT_LM
+        LlmBackendMode.EMBEDDED_GGUF -> ModelFormat.GGUF
+        LlmBackendMode.REMOTE_OPEN_AI -> null
     }
     val matchingLocal = localModels.filter { file ->
         when (localFormat) {
@@ -86,9 +85,7 @@ fun ModelSettingsCard(
 
     GlassCard(modifier = modifier) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState()),
+            modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
@@ -101,15 +98,15 @@ fun ModelSettingsCard(
             SegmentedToggle(
                 selected = settings.llmMode,
                 options = listOf(
-                    LlmMode.LITE_RT_LM to "LiteRT-LM",
-                    LlmMode.EMBEDDED_GGUF to "Rust GGUF",
-                    LlmMode.REMOTE_OPEN_AI to "Remote",
+                    LlmBackendMode.LITE_RT_LM to "LiteRT-LM",
+                    LlmBackendMode.EMBEDDED_GGUF to "Rust GGUF",
+                    LlmBackendMode.REMOTE_OPEN_AI to "Remote",
                 ),
                 onSelect = { mode -> onUpdateSettings(settings.copy(llmMode = mode)) },
             )
 
             when (settings.llmMode) {
-                LlmMode.LITE_RT_LM -> {
+                LlmBackendMode.LITE_RT_LM -> {
                     Caption(
                         "Peak Gemma 4 E2B / E4B throughput: ~45-52 tok/s on GPU via LiteRT-LM delegate."
                     )
@@ -120,11 +117,14 @@ fun ModelSettingsCard(
                     ) {
                         Text("GPU acceleration", color = KumoInk, modifier = Modifier.weight(1f))
                         Switch(
-                            checked = settings.gpuAcceleration,
-                            onCheckedChange = { onUpdateSettings(settings.copy(gpuAcceleration = it)) },
+                            checked = settings.liteRtUseGpu,
+                            onCheckedChange = { onUpdateSettings(settings.copy(liteRtUseGpu = it)) },
                         )
                     }
-                    PathLine(matchingLocal.firstOrNull()?.absolutePath, "No .litertlm model selected")
+                    PathLine(
+                        settings.liteRtModelPath.ifBlank { matchingLocal.firstOrNull()?.absolutePath },
+                        "No .litertlm model selected",
+                    )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { onPickModelFile(ModelFormat.LITERT_LM) }) {
                             Text("Pick .litertlm")
@@ -134,29 +134,39 @@ fun ModelSettingsCard(
                     }
                 }
 
-                LlmMode.EMBEDDED_GGUF -> {
-                    StatusBadge(ggufStatus.toString())
+                LlmBackendMode.EMBEDDED_GGUF -> {
+                    val ggufLabel = when {
+                        ggufStatus.loaded && ggufStatus.compiledWithVulkan -> "Loaded (Vulkan GPU)"
+                        ggufStatus.loaded -> "Loaded (ARM64 CPU)"
+                        ggufStatus.compiledWithVulkan -> "Ready (Vulkan GPU enabled)"
+                        ggufStatus.compiledWithGguf -> "Ready (CPU)"
+                        else -> "GGUF not enabled"
+                    }
+                    StatusBadge(ggufLabel)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         NumberField(
-                            value = settings.contextSize,
+                            value = settings.ggufContextSize,
                             label = "Context",
-                            onValueChange = { onUpdateSettings(settings.copy(contextSize = it)) },
+                            onValueChange = { onUpdateSettings(settings.copy(ggufContextSize = it)) },
                             modifier = Modifier.weight(1f),
                         )
                         NumberField(
-                            value = settings.gpuLayers,
+                            value = settings.ggufGpuLayers,
                             label = "GPU layers",
-                            onValueChange = { onUpdateSettings(settings.copy(gpuLayers = it)) },
+                            onValueChange = { onUpdateSettings(settings.copy(ggufGpuLayers = it)) },
                             modifier = Modifier.weight(1f),
                         )
                         NumberField(
-                            value = settings.threads,
+                            value = settings.ggufThreads,
                             label = "Threads",
-                            onValueChange = { onUpdateSettings(settings.copy(threads = it)) },
+                            onValueChange = { onUpdateSettings(settings.copy(ggufThreads = it)) },
                             modifier = Modifier.weight(1f),
                         )
                     }
-                    PathLine(matchingLocal.firstOrNull()?.absolutePath, "No .gguf model selected")
+                    PathLine(
+                        settings.ggufModelPath.ifBlank { matchingLocal.firstOrNull()?.absolutePath },
+                        "No .gguf model selected",
+                    )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { onPickModelFile(ModelFormat.GGUF) }) {
                             Text("Pick .gguf")
@@ -166,21 +176,21 @@ fun ModelSettingsCard(
                     }
                 }
 
-                LlmMode.REMOTE_OPEN_AI -> {
+                LlmBackendMode.REMOTE_OPEN_AI -> {
                     OutlinedTextField(
                         value = settings.remoteBaseUrl,
                         onValueChange = { onUpdateSettings(settings.copy(remoteBaseUrl = it)) },
                         label = { Text("Base URL") },
-                        placeholder = { Text("https://api.openai.com/v1") },
+                        placeholder = { Text("http://<host>:28477/v1") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                         colors = fieldColors(),
                     )
                     OutlinedTextField(
-                        value = settings.remoteModelName,
-                        onValueChange = { onUpdateSettings(settings.copy(remoteModelName = it)) },
+                        value = settings.remoteModel,
+                        onValueChange = { onUpdateSettings(settings.copy(remoteModel = it)) },
                         label = { Text("Model name") },
-                        placeholder = { Text("gemma-4-9b-it") },
+                        placeholder = { Text("gemma4-26b") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                         colors = fieldColors(),
@@ -328,6 +338,3 @@ private fun fieldColors() = OutlinedTextFieldDefaults.colors(
     focusedLabelColor = KumoSky,
     unfocusedLabelColor = KumoDeep,
 )
-
-private fun Modifier.background(color: androidx.compose.ui.graphics.Color, shape: androidx.compose.foundation.shape.RoundedCornerShape) =
-    this.then(androidx.compose.foundation.background(color, shape))

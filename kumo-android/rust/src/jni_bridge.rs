@@ -1,9 +1,13 @@
 //! Thin Android JNI bindings exposing `crate::bridge` to `dev.kumo.mobile.core.KumoCoreNative`.
 
 use crate::bridge;
+use crate::ws::{WsHandle, spawn_ws_stream};
 use jni::JNIEnv;
 use jni::objects::{JByteArray, JClass, JObject, JString, JValue};
 use jni::sys::jstring;
+use std::sync::{Mutex, OnceLock};
+
+static EVENTS_WS: OnceLock<Mutex<Option<WsHandle>>> = OnceLock::new();
 
 fn jstr(env: &mut JNIEnv, s: &JString) -> String {
     env.get_string(s)
@@ -181,4 +185,58 @@ pub extern "system" fn Java_dev_kumo_mobile_core_KumoCoreNative_nativeGgufUnload
     _class: JClass,
 ) -> jstring {
     to_jstring(&mut env, bridge::gguf_unload_json())
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_kumo_mobile_core_KumoCoreNative_nativeStartEventsWs(
+    mut env: JNIEnv,
+    _class: JClass,
+    backend_url: JString,
+    callback: JObject,
+) {
+    let url = jstr(&mut env, &backend_url);
+    let Ok(jvm) = env.get_java_vm() else {
+        return;
+    };
+    let Ok(cb_ref) = env.new_global_ref(callback) else {
+        return;
+    };
+    let handle = spawn_ws_stream(
+        url,
+        "/ws/events",
+        move |payload| {
+            if let Ok(mut attach) = jvm.attach_current_thread() {
+                if let Ok(jmsg) = attach.new_string(&payload) {
+                    let _ = attach.call_method(
+                        cb_ref.as_obj(),
+                        "onEventFrame",
+                        "(Ljava/lang/String;)V",
+                        &[JValue::Object(&jmsg)],
+                    );
+                }
+            }
+        },
+        |_err| {},
+    );
+    let slot = EVENTS_WS.get_or_init(|| Mutex::new(None));
+    if let Ok(mut guard) = slot.lock() {
+        if let Some(prev) = guard.take() {
+            prev.stop();
+        }
+        *guard = Some(handle);
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_kumo_mobile_core_KumoCoreNative_nativeStopEventsWs(
+    _env: JNIEnv,
+    _class: JClass,
+) {
+    if let Some(slot) = EVENTS_WS.get() {
+        if let Ok(mut guard) = slot.lock() {
+            if let Some(prev) = guard.take() {
+                prev.stop();
+            }
+        }
+    }
 }
