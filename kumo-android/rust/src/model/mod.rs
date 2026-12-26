@@ -167,12 +167,38 @@ impl Default for UserWeights {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct UserProfile {
+    #[serde(default)]
     pub description: String,
+    #[serde(default)]
     pub system_prompt_extra: String,
+    #[serde(default = "default_past_days")]
     pub context_past_days: i32,
+    #[serde(default = "default_future_days")]
     pub context_future_days: i32,
+    #[serde(default = "default_auto_sync")]
+    pub auto_sync_on_open: bool,
+    #[serde(default)]
+    pub last_auto_sync_date: String,
+    #[serde(default = "default_temperature")]
     pub temperature: f32,
+    #[serde(default = "default_max_tokens")]
     pub max_tokens: u32,
+}
+
+fn default_past_days() -> i32 {
+    3
+}
+fn default_future_days() -> i32 {
+    14
+}
+fn default_auto_sync() -> bool {
+    true
+}
+fn default_temperature() -> f32 {
+    0.4
+}
+fn default_max_tokens() -> u32 {
+    1024
 }
 
 impl Default for UserProfile {
@@ -180,10 +206,112 @@ impl Default for UserProfile {
         Self {
             description: String::new(),
             system_prompt_extra: String::new(),
-            context_past_days: 3,
-            context_future_days: 14,
-            temperature: 0.4,
-            max_tokens: 1024,
+            context_past_days: default_past_days(),
+            context_future_days: default_future_days(),
+            auto_sync_on_open: default_auto_sync(),
+            last_auto_sync_date: String::new(),
+            temperature: default_temperature(),
+            max_tokens: default_max_tokens(),
+        }
+    }
+}
+
+/// Unified per-user settings mirrored from `GET/PUT/PATCH/DELETE /api/users/{id}/settings`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct UserSettings {
+    #[serde(default, skip_serializing)]
+    pub user_id: u64,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub system_prompt_extra: String,
+    #[serde(default = "default_past_days")]
+    pub context_past_days: i32,
+    #[serde(default = "default_future_days")]
+    pub context_future_days: i32,
+    #[serde(default = "default_auto_sync")]
+    pub auto_sync_on_open: bool,
+    #[serde(default)]
+    pub last_auto_sync_date: String,
+    #[serde(default = "default_temperature")]
+    pub temperature: f32,
+    #[serde(default = "default_max_tokens")]
+    pub max_tokens: u32,
+
+    pub importance_weight: f64,
+    pub time_of_work_weight: f64,
+    pub deadline_weight: f64,
+    pub thresh_work: f64,
+    pub importance_exponent: f64,
+    pub pressure_component: f64,
+    pub deadline_buffer: f64,
+    pub enjoyment_weight: f64,
+    pub slack_deadline_weight: f64,
+    pub deadline_cap: f64,
+}
+
+impl UserSettings {
+    pub fn to_profile(&self) -> UserProfile {
+        UserProfile {
+            description: self.description.clone(),
+            system_prompt_extra: self.system_prompt_extra.clone(),
+            context_past_days: self.context_past_days,
+            context_future_days: self.context_future_days,
+            auto_sync_on_open: self.auto_sync_on_open,
+            last_auto_sync_date: self.last_auto_sync_date.clone(),
+            temperature: self.temperature,
+            max_tokens: self.max_tokens,
+        }
+    }
+
+    pub fn to_weights(&self) -> UserWeights {
+        UserWeights {
+            user_id: self.user_id,
+            importance_weight: self.importance_weight,
+            time_of_work_weight: self.time_of_work_weight,
+            deadline_weight: self.deadline_weight,
+            thresh_work: self.thresh_work,
+            importance_exponent: self.importance_exponent,
+            pressure_component: self.pressure_component,
+            deadline_buffer: self.deadline_buffer,
+            enjoyment_weight: self.enjoyment_weight,
+            slack_deadline_weight: self.slack_deadline_weight,
+            deadline_cap: self.deadline_cap,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct SettingsPatch {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub system_prompt_extra: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub context_past_days: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub context_future_days: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auto_sync_on_open: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_auto_sync_date: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub temperature: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_tokens: Option<u32>,
+}
+
+impl From<&UserProfile> for SettingsPatch {
+    fn from(p: &UserProfile) -> Self {
+        Self {
+            description: Some(p.description.clone()),
+            system_prompt_extra: Some(p.system_prompt_extra.clone()),
+            context_past_days: Some(p.context_past_days),
+            context_future_days: Some(p.context_future_days),
+            auto_sync_on_open: Some(p.auto_sync_on_open),
+            last_auto_sync_date: Some(p.last_auto_sync_date.clone()),
+            temperature: Some(p.temperature),
+            max_tokens: Some(p.max_tokens),
         }
     }
 }

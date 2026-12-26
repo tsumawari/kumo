@@ -94,6 +94,16 @@ pub extern "system" fn Java_dev_kumo_mobile_core_KumoCoreNative_nativeResetWeigh
 }
 
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_kumo_mobile_core_KumoCoreNative_nativeSaveProfileSettings(
+    mut env: JNIEnv,
+    _class: JClass,
+    req_json: JString,
+) -> jstring {
+    let req = jstr(&mut env, &req_json);
+    to_jstring(&mut env, bridge::save_profile_settings_json(&req))
+}
+
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_kumo_mobile_core_KumoCoreNative_nativeExtractPdfBytes(
     mut env: JNIEnv,
     _class: JClass,

@@ -41,6 +41,7 @@ impl Default for UserWeights {
 }
 
 impl ApiClient {
+    #[allow(dead_code)]
     pub fn get_user_weights(&self, user_id: u64) -> Result<UserWeights, ApiError> {
         self.get_json(&format!("/api/users/{user_id}/weights"))
     }

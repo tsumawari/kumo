@@ -15,7 +15,7 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 
-use crate::api::{ApiClient, CreateEventRequest, CreateTaskRequest};
+use crate::api::{ApiClient, CreateEventRequest, CreateTaskRequest, SettingsPatch};
 use crate::context::{ContextFeed, ContextSnapshot};
 use crate::llm::{ChatTurnMessage, KumoAgent, StreamEvent};
 use crate::model::{ChatMessage, Proposal, Sender};
@@ -477,6 +477,16 @@ impl ChatPage {
         let mut prof = self.profile.borrow_mut();
         prof.last_auto_sync_date = Some(today.to_string());
         let _ = prof.save();
+        if let Some(uid) = self.active_user_id.get() {
+            let api = self.api.clone();
+            let patch = SettingsPatch {
+                last_auto_sync_date: Some(today.to_string()),
+                ..Default::default()
+            };
+            thread::spawn(move || {
+                let _ = api.patch_user_settings(uid, &patch);
+            });
+        }
     }
 
     fn refresh_send_sensitivity(&self) {

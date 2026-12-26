@@ -11,8 +11,8 @@ use crate::llm::openai_client::{ChatTurnMessage, RemoteLlmClient};
 use crate::llm::tools::{execute_tool, tool_definitions};
 use crate::llm::MobileLlmBackend;
 use crate::model::{
-    CalendarEvent, PeriodCursor, Proposal, ScheduleView, Task, User, UserProfile, UserWeights,
-    project_schedule,
+    CalendarEvent, PeriodCursor, Proposal, ScheduleView, SettingsPatch, Task, User, UserProfile,
+    UserWeights, project_schedule,
 };
 use crate::pdf::ParsedPdf;
 use serde::{Deserialize, Serialize};
@@ -33,6 +33,7 @@ struct WorkspaceSnapshot {
     tasks: Vec<Task>,
     events: Vec<CalendarEvent>,
     weights: UserWeights,
+    profile: UserProfile,
 }
 
 pub fn check_health_json(backend_url: &str) -> String {
@@ -57,7 +58,13 @@ pub fn load_workspace_json(backend_url: &str) -> String {
         Ok(ev) => ev,
         Err(e) => return err_json(e.to_string()),
     };
-    let weights = api.get_user_weights(user.id).unwrap_or_default();
+    let (weights, profile) = match api.get_user_settings(user.id) {
+        Ok(s) => (s.to_weights(), s.to_profile()),
+        Err(_) => (
+            api.get_user_weights(user.id).unwrap_or_default(),
+            UserProfile::default(),
+        ),
+    };
 
     ok_json(WorkspaceSnapshot {
         healthy: true,
@@ -65,6 +72,7 @@ pub fn load_workspace_json(backend_url: &str) -> String {
         tasks,
         events,
         weights,
+        profile,
     })
 }
 
@@ -155,6 +163,26 @@ pub fn reset_weights_json(req_json: &str) -> String {
     let api = ApiClient::new(&req.backend_url);
     match api.reset_user_weights(req.user_id) {
         Ok(saved) => ok_json(saved),
+        Err(e) => err_json(e.to_string()),
+    }
+}
+
+#[derive(Deserialize)]
+struct SaveProfileReq {
+    backend_url: String,
+    user_id: u64,
+    profile: UserProfile,
+}
+
+pub fn save_profile_settings_json(req_json: &str) -> String {
+    let req: SaveProfileReq = match serde_json::from_str(req_json) {
+        Ok(r) => r,
+        Err(e) => return err_json(format!("invalid save profile request: {e}")),
+    };
+    let api = ApiClient::new(&req.backend_url);
+    let patch = SettingsPatch::from(&req.profile);
+    match api.patch_user_settings(req.user_id, &patch) {
+        Ok(saved) => ok_json(saved.to_profile()),
         Err(e) => err_json(e.to_string()),
     }
 }

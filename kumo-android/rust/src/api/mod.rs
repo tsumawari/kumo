@@ -1,7 +1,7 @@
 pub mod events;
 pub mod tasks;
 
-use crate::model::{User, UserWeights};
+use crate::model::{SettingsPatch, User, UserSettings, UserWeights};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -179,7 +179,7 @@ impl ApiClient {
         self.create_user("Fabio", "fabio@kumo.local")
     }
 
-    // ── Weights ──────────────────────────────────────────────────────────
+    // ── Weights & Unified Settings ───────────────────────────────────────
     pub fn get_user_weights(&self, user_id: u64) -> Result<UserWeights, ApiError> {
         self.get_json(&format!("/api/users/{user_id}/weights"))
     }
@@ -194,6 +194,22 @@ impl ApiClient {
 
     pub fn reset_user_weights(&self, user_id: u64) -> Result<UserWeights, ApiError> {
         self.delete_json(&format!("/api/users/{user_id}/weights"))
+    }
+
+    pub fn get_user_settings(&self, user_id: u64) -> Result<UserSettings, ApiError> {
+        self.get_json(&format!("/api/users/{user_id}/settings"))
+    }
+
+    pub fn patch_user_settings(
+        &self,
+        user_id: u64,
+        patch: &SettingsPatch,
+    ) -> Result<UserSettings, ApiError> {
+        self.patch_json(&format!("/api/users/{user_id}/settings"), patch)
+    }
+
+    pub fn reset_user_settings(&self, user_id: u64) -> Result<UserSettings, ApiError> {
+        self.delete_json(&format!("/api/users/{user_id}/settings"))
     }
 }
 

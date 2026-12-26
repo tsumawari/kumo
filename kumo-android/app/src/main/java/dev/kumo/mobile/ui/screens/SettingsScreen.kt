@@ -77,6 +77,7 @@ fun SettingsScreen(
     onUnloadActiveModel: () -> Unit,
     onSaveWeights: (UserWeights) -> Unit,
     onResetWeights: () -> Unit,
+    onSaveProfile: () -> Unit,
     onClearChat: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -200,7 +201,12 @@ fun SettingsScreen(
                 colors = fieldColors(),
             )
             Spacer(Modifier.height(12.dp))
-            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                PillButton(label = "Save & Sync Profile", onClick = onSaveProfile)
                 PillButton(label = "Clear Chat", onClick = onClearChat, danger = true)
             }
         }

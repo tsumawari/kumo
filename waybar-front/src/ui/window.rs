@@ -34,7 +34,7 @@ pub struct AppWindow {
     active_user_id: Rc<Cell<Option<u64>>>,
     chat_page: Rc<ChatPage>,
     schedule_page: Rc<SchedulePage>,
-    _settings_page: Rc<SettingsPage>,
+    settings_page: Rc<SettingsPage>,
     _top_bar: TopBar,
     hidden_at: Cell<Option<Instant>>,
 }
@@ -166,7 +166,7 @@ impl AppWindow {
                 },
                 move |open| {
                     if open {
-                        settings_ref.load_weights_from_backend();
+                        settings_ref.load_settings_from_backend();
                         stack_for_settings.set_visible_child_name("settings");
                     } else {
                         stack_for_settings
@@ -195,7 +195,7 @@ impl AppWindow {
             active_user_id,
             chat_page,
             schedule_page,
-            _settings_page: settings_page,
+            settings_page,
             _top_bar: top_bar,
             hidden_at: Cell::new(None),
         });
@@ -313,13 +313,17 @@ impl AppWindow {
                 };
                 let tasks = api.get_user_tasks(user.id)?;
                 let events = api.get_user_events(user.id)?;
-                Ok::<_, crate::api::ApiError>((user, tasks, events))
+                let settings = api.get_user_settings(user.id).ok();
+                Ok::<_, crate::api::ApiError>((user, tasks, events, settings))
             })
             .await;
 
             match result {
-                Ok(Ok((user, tasks, events))) => {
+                Ok(Ok((user, tasks, events, settings))) => {
                     win.active_user_id.set(Some(user.id));
+                    if let Some(s) = settings {
+                        win.settings_page.apply_settings(&s);
+                    }
                     win.chat_page.set_status_hint(&format!(
                         "Connected · {} ({} tasks, {} events)",
                         user.name,

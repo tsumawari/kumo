@@ -97,6 +97,21 @@ class KumoRepository {
             decodeEnvelope(KumoCoreNative.nativeResetWeights(payload))
         }
 
+    suspend fun saveProfileSettings(
+        backendUrl: String,
+        userId: Long,
+        profile: UserProfile,
+    ): Result<UserProfile> = withContext(Dispatchers.IO) {
+        @Serializable
+        data class Req(
+            val backend_url: String,
+            val user_id: Long,
+            val profile: UserProfile,
+        )
+        val payload = json.encodeToString(Req(backendUrl, userId, profile))
+        decodeEnvelope(KumoCoreNative.nativeSaveProfileSettings(payload))
+    }
+
     suspend fun extractPdfBytes(fileName: String, bytes: ByteArray): Result<ExtractedPdfPayload> =
         withContext(Dispatchers.IO) {
             decodeEnvelope(KumoCoreNative.nativeExtractPdfBytes(fileName, bytes))

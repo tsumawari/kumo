@@ -34,6 +34,11 @@ type Store interface {
 	GetUserWeights(ctx context.Context, userID int64) (model.UserWeights, error)
 	UpsertUserWeights(ctx context.Context, userID int64, in model.UserWeights) (model.UserWeights, error)
 	ResetUserWeights(ctx context.Context, userID int64) error
+
+	GetUserSettings(ctx context.Context, userID int64) (model.UserSettings, error)
+	UpsertUserSettings(ctx context.Context, userID int64, in model.UserSettings) (model.UserSettings, error)
+	PatchUserSettings(ctx context.Context, userID int64, defaults model.UserSettings, patch model.UpdateSettingsInput) (model.UserSettings, error)
+	ResetUserSettings(ctx context.Context, userID int64) error
 }
 
 // NewRouter registers all Kumo REST and WebSocket endpoints on a standard http.ServeMux.
@@ -80,7 +85,13 @@ func NewRouterWithDeps(s Store, lists *tasklist.Manager, hub *ws.Hub) http.Handl
 	mux.HandleFunc("GET /api/users/{userID}/task-lists/slack", h.getSlackList)
 	mux.HandleFunc("GET /api/users/{userID}/task-lists/top", h.getTopTasks)
 
-	// Per-user routing & priority weights
+	// Per-user unified settings (prompts, persona, context window, LLM params, and all 10 weights)
+	mux.HandleFunc("GET /api/users/{userID}/settings", h.getUserSettings)
+	mux.HandleFunc("PUT /api/users/{userID}/settings", h.updateUserSettings)
+	mux.HandleFunc("PATCH /api/users/{userID}/settings", h.patchUserSettings)
+	mux.HandleFunc("DELETE /api/users/{userID}/settings", h.resetUserSettings)
+
+	// Per-user routing & priority weights (backwards-compatible view over user_settings)
 	mux.HandleFunc("GET /api/users/{userID}/weights", h.getUserWeights)
 	mux.HandleFunc("PUT /api/users/{userID}/weights", h.updateUserWeights)
 	mux.HandleFunc("DELETE /api/users/{userID}/weights", h.resetUserWeights)

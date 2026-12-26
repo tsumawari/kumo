@@ -16,13 +16,22 @@ use gtk::prelude::*;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use crate::api::{ApiClient, UserWeights};
+use crate::api::{ApiClient, SettingsPatch, UserSettings, UserWeights};
 use crate::profile::UserProfile;
 
 pub struct SettingsPage {
     root: gtk::ScrolledWindow,
     api: ApiClient,
     active_user_id: Rc<Cell<Option<u64>>>,
+    profile: Rc<RefCell<UserProfile>>,
+    left_status: gtk::Label,
+    sys_tv: gtk::TextView,
+    bio_tv: gtk::TextView,
+    past_spin: gtk::SpinButton,
+    future_spin: gtk::SpinButton,
+    auto_sync_switch: gtk::Switch,
+    temp_spin: gtk::SpinButton,
+    max_tok_spin: gtk::SpinButton,
     weights_status: gtk::Label,
     // All 10 backend weight spin buttons
     w_importance: gtk::SpinButton,
@@ -142,37 +151,6 @@ impl SettingsPage {
         let save_assistant_btn = gtk::Button::with_label("Save");
         save_assistant_btn.add_css_class("chat-send-btn");
         save_assistant_btn.set_cursor_from_name(Some("pointer"));
-        {
-            let profile = profile.clone();
-            let sys_tv = sys_view.1.clone();
-            let bio_tv = bio_view.1.clone();
-            let past_spin = past_spin.clone();
-            let future_spin = future_spin.clone();
-            let auto_sync_switch = auto_sync_switch.clone();
-            let temp_spin = temp_spin.clone();
-            let max_tok_spin = max_tok_spin.clone();
-            let status = left_status.clone();
-            save_assistant_btn.connect_clicked(move |_| {
-                let prev_sync_date = profile.borrow().last_auto_sync_date.clone();
-                let updated = UserProfile {
-                    description: read_text_view(&bio_tv),
-                    system_prompt_extra: read_text_view(&sys_tv),
-                    context_past_days: past_spin.value() as i32,
-                    context_future_days: future_spin.value() as i32,
-                    auto_sync_on_open: auto_sync_switch.is_active(),
-                    last_auto_sync_date: prev_sync_date,
-                    temperature: temp_spin.value() as f32,
-                    max_tokens: max_tok_spin.value() as u32,
-                };
-                match updated.save() {
-                    Ok(()) => {
-                        *profile.borrow_mut() = updated;
-                        status.set_label("Saved to ~/.config/kumo/profile.json");
-                    }
-                    Err(err) => status.set_label(&format!("Save failed: {err}")),
-                }
-            });
-        }
 
         let left_actions = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         left_actions.append(&left_status);
@@ -269,6 +247,15 @@ impl SettingsPage {
             root,
             api,
             active_user_id,
+            profile,
+            left_status,
+            sys_tv: sys_view.1,
+            bio_tv: bio_view.1,
+            past_spin,
+            future_spin,
+            auto_sync_switch,
+            temp_spin,
+            max_tok_spin,
             weights_status,
             w_importance,
             w_time_of_work,
@@ -282,6 +269,10 @@ impl SettingsPage {
             w_deadline_cap,
         });
 
+        {
+            let p = page.clone();
+            save_assistant_btn.connect_clicked(move |_| p.save_profile_to_backend());
+        }
         {
             let p = page.clone();
             save_weights_btn.connect_clicked(move |_| p.save_weights_to_backend());
@@ -298,8 +289,24 @@ impl SettingsPage {
         &self.root
     }
 
-    /// Loads the user's persisted (or default) weights from the Go backend.
-    pub fn load_weights_from_backend(self: &Rc<Self>) {
+    /// Applies synced backend `UserSettings` to both the in-memory profile, local cache,
+    /// and every prompt/context/LLM/weight widget in Settings.
+    pub fn apply_settings(&self, s: &UserSettings) {
+        let prof = s.to_profile();
+        self.sys_tv.buffer().set_text(&prof.system_prompt_extra);
+        self.bio_tv.buffer().set_text(&prof.description);
+        self.past_spin.set_value(prof.context_past_days as f64);
+        self.future_spin.set_value(prof.context_future_days as f64);
+        self.auto_sync_switch.set_active(prof.auto_sync_on_open);
+        self.temp_spin.set_value(prof.temperature as f64);
+        self.max_tok_spin.set_value(prof.max_tokens as f64);
+        let _ = prof.save();
+        *self.profile.borrow_mut() = prof;
+        self.apply_weights_to_spins(&s.to_weights());
+    }
+
+    /// Loads the user's persisted prompts, LLM settings, and weights from the Go backend.
+    pub fn load_settings_from_backend(self: &Rc<Self>) {
         let api = self.api.clone();
         let cached_uid = self.active_user_id.get();
         let page = self.clone();
@@ -310,21 +317,76 @@ impl SettingsPage {
                     Some(id) => id,
                     None => api.ensure_default_user()?.id,
                 };
-                let weights = api.get_user_weights(uid)?;
-                Ok::<(u64, UserWeights), crate::api::ApiError>((uid, weights))
+                let settings = api.get_user_settings(uid)?;
+                Ok::<(u64, UserSettings), crate::api::ApiError>((uid, settings))
             })
             .await;
 
             match res {
-                Ok(Ok((uid, w))) => {
+                Ok(Ok((uid, s))) => {
                     page.active_user_id.set(Some(uid));
-                    page.apply_weights_to_spins(&w);
+                    page.apply_settings(&s);
                 }
                 Ok(Err(err)) => {
                     page.weights_status
                         .set_label(&format!("Backend offline ({err})"));
                 }
                 Err(_) => {}
+            }
+        });
+    }
+
+    fn save_profile_to_backend(self: &Rc<Self>) {
+        let prev_sync_date = self.profile.borrow().last_auto_sync_date.clone();
+        let updated = UserProfile {
+            description: read_text_view(&self.bio_tv),
+            system_prompt_extra: read_text_view(&self.sys_tv),
+            context_past_days: self.past_spin.value() as i32,
+            context_future_days: self.future_spin.value() as i32,
+            auto_sync_on_open: self.auto_sync_switch.is_active(),
+            last_auto_sync_date: prev_sync_date,
+            temperature: self.temp_spin.value() as f32,
+            max_tokens: self.max_tok_spin.value() as u32,
+        };
+        let local_err = updated.save().err();
+        *self.profile.borrow_mut() = updated.clone();
+        self.left_status.set_label("Saving & syncing to backend…");
+
+        let api = self.api.clone();
+        let cached_uid = self.active_user_id.get();
+        let patch = SettingsPatch::from(&updated);
+        let page = self.clone();
+
+        glib::spawn_future_local(async move {
+            let res = gio::spawn_blocking(move || {
+                let uid = match cached_uid {
+                    Some(id) => id,
+                    None => api.ensure_default_user()?.id,
+                };
+                let saved = api.patch_user_settings(uid, &patch)?;
+                Ok::<(u64, UserSettings), crate::api::ApiError>((uid, saved))
+            })
+            .await;
+
+            match res {
+                Ok(Ok((uid, saved))) => {
+                    page.active_user_id.set(Some(uid));
+                    page.apply_settings(&saved);
+                    page.left_status
+                        .set_label("Saved & synced across devices");
+                }
+                Ok(Err(err)) => {
+                    if let Some(le) = local_err {
+                        page.left_status
+                            .set_label(&format!("Save failed: {le}; backend: {err}"));
+                    } else {
+                        page.left_status
+                            .set_label(&format!("Saved locally (backend offline: {err})"));
+                    }
+                }
+                Err(_) => {
+                    page.left_status.set_label("Saved locally");
+                }
             }
         });
     }

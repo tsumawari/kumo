@@ -67,6 +67,7 @@ data class WorkspaceSnapshot(
     val tasks: List<KumoTask> = emptyList(),
     val events: List<KumoEvent> = emptyList(),
     val weights: UserWeights = UserWeights(),
+    val profile: UserProfile = UserProfile(),
 )
 
 @Serializable
@@ -136,6 +137,8 @@ data class UserProfile(
     @SerialName("system_prompt_extra") val systemPromptExtra: String = "",
     @SerialName("context_past_days") val contextPastDays: Int = 3,
     @SerialName("context_future_days") val contextFutureDays: Int = 14,
+    @SerialName("auto_sync_on_open") val autoSyncOnOpen: Boolean = true,
+    @SerialName("last_auto_sync_date") val lastAutoSyncDate: String = "",
     val temperature: Float = 0.4f,
     @SerialName("max_tokens") val maxTokens: Int = 1024,
 )

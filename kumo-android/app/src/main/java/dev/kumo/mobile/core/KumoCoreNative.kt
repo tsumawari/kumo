@@ -35,6 +35,7 @@ object KumoCoreNative {
     @JvmStatic external fun nativeAcceptProposal(reqJson: String): String
     @JvmStatic external fun nativeUpdateWeights(reqJson: String): String
     @JvmStatic external fun nativeResetWeights(reqJson: String): String
+    @JvmStatic external fun nativeSaveProfileSettings(reqJson: String): String
     @JvmStatic external fun nativeExtractPdfBytes(fileName: String, bytes: ByteArray): String
     @JvmStatic external fun nativeBuildSystemPrompt(reqJson: String): String
     @JvmStatic external fun nativeExecuteTool(reqJson: String): String

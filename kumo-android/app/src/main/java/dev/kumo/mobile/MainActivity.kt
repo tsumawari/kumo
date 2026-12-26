@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -31,6 +32,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.kumo.mobile.core.AppPage
 import dev.kumo.mobile.llm.ModelFormat
@@ -61,6 +65,18 @@ private fun KumoMobileApp(vm: KumoViewModel = viewModel()) {
     val state by vm.uiState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     var pendingModelFormat by remember { mutableStateOf(ModelFormat.LITERT_LM) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    // Fetch latest prompts, weights, tasks & events every time the app is opened/resumed
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                vm.syncWorkspace(silent = true)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     val pdfPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -164,6 +180,7 @@ private fun KumoMobileApp(vm: KumoViewModel = viewModel()) {
                     onUnloadActiveModel = vm::unloadActiveModel,
                     onSaveWeights = vm::saveWeights,
                     onResetWeights = vm::resetWeights,
+                    onSaveProfile = vm::saveProfileToBackend,
                     onClearChat = vm::clearChat,
                     modifier = Modifier.weight(1f),
                 )

@@ -132,6 +132,8 @@ class KumoViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(activePage = page) }
         if (page == AppPage.SCHEDULE) {
             reprojectSchedule()
+        } else if (page == AppPage.SETTINGS) {
+            syncWorkspace(silent = true)
         }
     }
 
@@ -157,14 +159,17 @@ class KumoViewModel(application: Application) : AndroidViewModel(application) {
             val url = _uiState.value.settings.backendUrl
             val res = repo.loadWorkspace(url)
             res.onSuccess { snap ->
+                val mergedSettings = _uiState.value.settings.copy(profile = snap.profile)
+                settingsStore.save(mergedSettings)
                 _uiState.update {
                     it.copy(
                         isConnected = snap.healthy,
                         userId = snap.user.id,
+                        settings = mergedSettings,
                         tasks = snap.tasks,
                         events = snap.events,
                         weights = snap.weights,
-                        feedbackMessage = if (silent) it.feedbackMessage else "Synced with Kumo backend (${snap.tasks.size} tasks, ${snap.events.size} events)",
+                        feedbackMessage = if (silent) it.feedbackMessage else "Synced prompts, weights & schedule (${snap.tasks.size} tasks, ${snap.events.size} events)",
                     )
                 }
                 reprojectSchedule()
@@ -530,6 +535,28 @@ class KumoViewModel(application: Application) : AndroidViewModel(application) {
             repo.ggufStatus().onSuccess { st ->
                 _uiState.update { it.copy(ggufStatus = st) }
             }
+        }
+    }
+
+    fun saveProfileToBackend() {
+        viewModelScope.launch {
+            val s = _uiState.value
+            repo.saveProfileSettings(s.settings.backendUrl, s.userId, s.settings.profile)
+                .onSuccess { saved ->
+                    val updatedSettings = _uiState.value.settings.copy(profile = saved)
+                    settingsStore.save(updatedSettings)
+                    _uiState.update {
+                        it.copy(
+                            settings = updatedSettings,
+                            feedbackMessage = "Prompts & settings synced across devices",
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(feedbackMessage = "Saved locally (backend offline: ${err.message})")
+                    }
+                }
         }
     }
 

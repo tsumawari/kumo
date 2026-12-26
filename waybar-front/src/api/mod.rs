@@ -5,6 +5,7 @@
 
 pub mod client;
 pub mod events;
+pub mod settings;
 pub mod tasks;
 pub mod users;
 pub mod weights;
@@ -16,6 +17,8 @@ mod tests;
 pub use client::{ApiClient, ApiError};
 #[allow(unused_imports)]
 pub use events::{CreateEventRequest, EventPatch};
+#[allow(unused_imports)]
+pub use settings::{SettingsPatch, UserSettings};
 #[allow(unused_imports)]
 pub use tasks::{CreateTaskRequest, TaskPatch};
 #[allow(unused_imports)]

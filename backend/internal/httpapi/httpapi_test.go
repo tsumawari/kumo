@@ -21,19 +21,19 @@ import (
 )
 
 type memStore struct {
-	nextID  int64
-	users   map[int64]model.User
-	tasks   map[int64]model.Task
-	events  map[int64]model.CalendarEvent
-	weights map[int64]model.UserWeights
+	nextID   int64
+	users    map[int64]model.User
+	tasks    map[int64]model.Task
+	events   map[int64]model.CalendarEvent
+	settings map[int64]model.UserSettings
 }
 
 func newMemStore() *memStore {
 	return &memStore{
-		users:   make(map[int64]model.User),
-		tasks:   make(map[int64]model.Task),
-		events:  make(map[int64]model.CalendarEvent),
-		weights: make(map[int64]model.UserWeights),
+		users:    make(map[int64]model.User),
+		tasks:    make(map[int64]model.Task),
+		events:   make(map[int64]model.CalendarEvent),
+		settings: make(map[int64]model.UserSettings),
 	}
 }
 
@@ -218,11 +218,11 @@ func (m *memStore) UpdateEvent(_ context.Context, userID, eventID int64, patch m
 }
 
 func (m *memStore) GetUserWeights(_ context.Context, userID int64) (model.UserWeights, error) {
-	w, ok := m.weights[userID]
+	s, ok := m.settings[userID]
 	if !ok {
 		return model.UserWeights{}, store.ErrNotFound
 	}
-	return w, nil
+	return s.Weights(), nil
 }
 
 func (m *memStore) UpsertUserWeights(_ context.Context, userID int64, in model.UserWeights) (model.UserWeights, error) {
@@ -232,17 +232,92 @@ func (m *memStore) UpsertUserWeights(_ context.Context, userID int64, in model.U
 	if err := in.Validate(); err != nil {
 		return model.UserWeights{}, err
 	}
-	in.UserID = userID
-	in.UpdatedAt = time.Now().UTC()
-	m.weights[userID] = in
-	return in, nil
+	cur, ok := m.settings[userID]
+	if !ok {
+		cur = defaultSettingsFor(userID)
+	}
+	cur.ImportanceWeight = in.ImportanceWeight
+	cur.TimeOfWorkWeight = in.TimeOfWorkWeight
+	cur.DeadlineWeight = in.DeadlineWeight
+	cur.ThreshWork = in.ThreshWork
+	cur.ImportanceExponent = in.ImportanceExponent
+	cur.PressureComponent = in.PressureComponent
+	cur.DeadlineBuffer = in.DeadlineBuffer
+	cur.EnjoymentWeight = in.EnjoymentWeight
+	cur.SlackDeadlineWeight = in.SlackDeadlineWeight
+	cur.DeadlineCap = in.DeadlineCap
+	cur.UpdatedAt = time.Now().UTC()
+	m.settings[userID] = cur
+	return cur.Weights(), nil
 }
 
 func (m *memStore) ResetUserWeights(_ context.Context, userID int64) error {
 	if _, ok := m.users[userID]; !ok {
 		return store.ErrNotFound
 	}
-	delete(m.weights, userID)
+	cur, ok := m.settings[userID]
+	if !ok {
+		return nil
+	}
+	def := tasklist.DefaultUserWeights(userID)
+	cur.ImportanceWeight = def.ImportanceWeight
+	cur.TimeOfWorkWeight = def.TimeOfWorkWeight
+	cur.DeadlineWeight = def.DeadlineWeight
+	cur.ThreshWork = def.ThreshWork
+	cur.ImportanceExponent = def.ImportanceExponent
+	cur.PressureComponent = def.PressureComponent
+	cur.DeadlineBuffer = def.DeadlineBuffer
+	cur.EnjoymentWeight = def.EnjoymentWeight
+	cur.SlackDeadlineWeight = def.SlackDeadlineWeight
+	cur.DeadlineCap = def.DeadlineCap
+	m.settings[userID] = cur
+	return nil
+}
+
+func (m *memStore) GetUserSettings(_ context.Context, userID int64) (model.UserSettings, error) {
+	s, ok := m.settings[userID]
+	if !ok {
+		return model.UserSettings{}, store.ErrNotFound
+	}
+	return s, nil
+}
+
+func (m *memStore) UpsertUserSettings(_ context.Context, userID int64, in model.UserSettings) (model.UserSettings, error) {
+	if _, ok := m.users[userID]; !ok {
+		return model.UserSettings{}, store.ErrNotFound
+	}
+	if err := in.Validate(); err != nil {
+		return model.UserSettings{}, err
+	}
+	in.UserID = userID
+	in.UpdatedAt = time.Now().UTC()
+	m.settings[userID] = in
+	return in, nil
+}
+
+func (m *memStore) PatchUserSettings(_ context.Context, userID int64, defaults model.UserSettings, patch model.UpdateSettingsInput) (model.UserSettings, error) {
+	if _, ok := m.users[userID]; !ok {
+		return model.UserSettings{}, store.ErrNotFound
+	}
+	cur, ok := m.settings[userID]
+	if !ok {
+		cur = defaults
+		cur.UserID = userID
+	}
+	merged := cur.ApplyPatch(patch)
+	if err := merged.Validate(); err != nil {
+		return model.UserSettings{}, err
+	}
+	merged.UpdatedAt = time.Now().UTC()
+	m.settings[userID] = merged
+	return merged, nil
+}
+
+func (m *memStore) ResetUserSettings(_ context.Context, userID int64) error {
+	if _, ok := m.users[userID]; !ok {
+		return store.ErrNotFound
+	}
+	delete(m.settings, userID)
 	return nil
 }
 
@@ -725,5 +800,64 @@ func TestUserWeightsPersistenceAndRecalculation(t *testing.T) {
 	_ = json.Unmarshal(rec.Body.Bytes(), &lists)
 	if len(lists.WorkList) != 1 || len(lists.SlackList) != 0 {
 		t.Fatalf("expected task back in work_list after reset, got work=%d slack=%d", len(lists.WorkList), len(lists.SlackList))
+	}
+}
+
+func TestUserSettingsSyncAndWeightsInterop(t *testing.T) {
+	ms := newMemStore()
+	router := NewRouter(ms)
+	doReq(t, router, http.MethodPost, "/api/users", map[string]any{"name": "Fabio", "email": "fabio@kumo.dev"})
+
+	// 1. GET /settings returns defaults
+	rec := doReq(t, router, http.MethodGet, "/api/users/1/settings", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("get settings status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var s model.UserSettings
+	_ = json.Unmarshal(rec.Body.Bytes(), &s)
+	if s.ContextPastDays != 3 || s.ContextFutureDays != 14 || s.MaxTokens != 1024 || s.DeadlineCap != 168.0 {
+		t.Fatalf("unexpected defaults: %+v", s)
+	}
+
+	// 2. PATCH prompts & context window without touching weights
+	rec = doReq(t, router, http.MethodPatch, "/api/users/1/settings", map[string]any{
+		"description":         "Prefers concise bullet summaries.",
+		"system_prompt_extra": "Always reply in English.",
+		"context_past_days":   5,
+		"last_auto_sync_date": "2026-12-26",
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("patch settings status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	// 3. Updating weights via /weights preserves prompts
+	w := tasklist.DefaultUserWeights(1)
+	w.ImportanceWeight = 2.5
+	rec = doReq(t, router, http.MethodPut, "/api/users/1/weights", w)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("put weights status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	rec = doReq(t, router, http.MethodGet, "/api/users/1/settings", nil)
+	_ = json.Unmarshal(rec.Body.Bytes(), &s)
+	if s.Description != "Prefers concise bullet summaries." || s.SystemPromptExtra != "Always reply in English." || s.ImportanceWeight != 2.5 || s.LastAutoSyncDate != "2026-12-26" {
+		t.Fatalf("expected prompts preserved alongside updated weight, got %+v", s)
+	}
+
+	// 4. DELETE /weights resets only weights, keeping prompts intact
+	rec = doReq(t, router, http.MethodDelete, "/api/users/1/weights", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("reset weights status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	rec = doReq(t, router, http.MethodGet, "/api/users/1/settings", nil)
+	_ = json.Unmarshal(rec.Body.Bytes(), &s)
+	if s.ImportanceWeight != tasklist.ImportanceWeight || s.Description != "Prefers concise bullet summaries." {
+		t.Fatalf("expected weights reset and prompts preserved, got %+v", s)
+	}
+
+	// 5. Validation rejects out-of-range temperature
+	rec = doReq(t, router, http.MethodPatch, "/api/users/1/settings", map[string]any{"temperature": 5.0})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for invalid temperature, got %d", rec.Code)
 	}
 }
