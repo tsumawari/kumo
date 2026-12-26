@@ -16,6 +16,7 @@
 
 # Android / Gradle build outputs & local config
 /kumo-android/.gradle/
+/kumo-android/.kotlin/
 /kumo-android/build/
 /kumo-android/app/build/
 /kumo-android/local.properties
