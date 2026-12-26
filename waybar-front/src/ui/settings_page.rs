@@ -17,7 +17,10 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use crate::api::{ApiClient, SettingsPatch, UserSettings, UserWeights};
+use crate::llm::KumoAgent;
+use crate::local_config::LocalConfig;
 use crate::profile::UserProfile;
+use crate::ui::connections_card::build_connections_card;
 
 pub struct SettingsPage {
     root: gtk::ScrolledWindow,
@@ -47,17 +50,20 @@ pub struct SettingsPage {
 }
 
 impl SettingsPage {
-    pub fn new<F, M>(
+    pub fn new<F, M, C>(
         api: ApiClient,
+        agent: KumoAgent,
         active_user_id: Rc<Cell<Option<u64>>>,
         profile: Rc<RefCell<UserProfile>>,
-        integrations_status: String,
+        local_config: Rc<RefCell<LocalConfig>>,
         on_clear_chat: F,
         on_scan_now: M,
+        on_connections_saved: C,
     ) -> Rc<Self>
     where
         F: Fn() + 'static,
         M: Fn() + 'static,
+        C: Fn() + 'static,
     {
         let grid = gtk::Grid::new();
         grid.add_css_class("settings-page");
@@ -110,13 +116,12 @@ impl SettingsPage {
         llm_card.append(&setting_row("LLM temperature", &temp_spin));
         llm_card.append(&setting_row("Max reply tokens", &max_tok_spin));
 
-        let integrations_lbl = gtk::Label::builder()
-            .label(&integrations_status)
-            .xalign(0.0)
-            .wrap(true)
-            .build();
-        integrations_lbl.add_css_class("settings-integrations-card");
-        llm_card.append(&integrations_lbl);
+        let connections_card = build_connections_card(
+            api.clone(),
+            agent,
+            local_config,
+            on_connections_saved,
+        );
 
         // Left action bar
         let left_status = gtk::Label::builder()
@@ -161,6 +166,7 @@ impl SettingsPage {
         left_col.append(&prompt_card);
         left_col.append(&llm_card);
         left_col.append(&left_actions);
+        left_col.append(&connections_card);
 
         // ── Right column: All 10 Gate & Priority Weights ─────────────────────
         let right_col = gtk::Box::new(gtk::Orientation::Vertical, 12);

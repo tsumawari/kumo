@@ -17,6 +17,7 @@ use serde_json::Value;
 use std::time::Duration;
 
 use crate::context::{ContextItem, ContextSource, ContextSourceKind};
+use crate::local_config::LocalConfig;
 use crate::model::time;
 
 const GMAIL_API_BASE: &str = "https://gmail.googleapis.com/gmail/v1/users/me";
@@ -38,6 +39,7 @@ struct OAuthTokenResponse {
 
 impl GmailSource {
     pub fn from_env() -> Self {
+        let cfg = LocalConfig::load();
         let env_opt = |k: &str| {
             std::env::var(k)
                 .ok()
@@ -51,7 +53,7 @@ impl GmailSource {
             .into();
 
         Self {
-            access_token: env_opt("KUMO_GMAIL_ACCESS_TOKEN"),
+            access_token: cfg.resolved_gmail_token(),
             client_id: env_opt("KUMO_GMAIL_CLIENT_ID"),
             client_secret: env_opt("KUMO_GMAIL_CLIENT_SECRET"),
             refresh_token: env_opt("KUMO_GMAIL_REFRESH_TOKEN"),

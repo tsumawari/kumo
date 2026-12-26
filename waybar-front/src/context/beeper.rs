@@ -11,6 +11,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use crate::context::{ContextItem, ContextSource, ContextSourceKind};
+use crate::local_config::LocalConfig;
 use crate::model::time;
 
 const DEFAULT_BEEPER_URL: &str = "http://127.0.0.1:23373";
@@ -26,14 +27,19 @@ pub struct BeeperSource {
 
 impl BeeperSource {
     pub fn from_env() -> Self {
-        let base_url = std::env::var("KUMO_BEEPER_URL")
-            .ok()
-            .filter(|v| !v.trim().is_empty())
-            .unwrap_or_else(|| DEFAULT_BEEPER_URL.to_string())
-            .trim_end_matches('/')
-            .to_string();
+        let cfg = LocalConfig::load();
+        let base_url = if !cfg.beeper_url.trim().is_empty() {
+            cfg.beeper_url.trim().trim_end_matches('/').to_string()
+        } else {
+            std::env::var("KUMO_BEEPER_URL")
+                .ok()
+                .filter(|v| !v.trim().is_empty())
+                .unwrap_or_else(|| DEFAULT_BEEPER_URL.to_string())
+                .trim_end_matches('/')
+                .to_string()
+        };
 
-        let token = load_token();
+        let token = cfg.resolved_beeper_token().or_else(load_token);
         let agent: ureq::Agent = ureq::Agent::config_builder()
             .timeout_global(Some(Duration::from_secs(6)))
             .http_status_as_error(false)

@@ -45,6 +45,7 @@ import dev.kumo.mobile.ui.theme.KumoDanger
 import dev.kumo.mobile.ui.theme.KumoDeep
 import dev.kumo.mobile.ui.theme.KumoGlassBorder
 import dev.kumo.mobile.ui.theme.KumoGlassCard
+import dev.kumo.mobile.ui.theme.KumoInk
 import dev.kumo.mobile.ui.theme.KumoMint
 
 private val PillShape = RoundedCornerShape(999.dp)
@@ -59,11 +60,12 @@ fun <T> SegmentedToggle(
     options: List<Pair<T, String>>,
     selected: T,
     onSelect: (T) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    fillWidth: Boolean = false,
 ) {
     Row(
         modifier = modifier
-            .background(KumoGlassCard, PillShape)
+            .background(Color.White.copy(alpha = 0.34f), PillShape)
             .border(1.5.dp, KumoGlassBorder, PillShape)
             .padding(3.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -74,7 +76,7 @@ fun <T> SegmentedToggle(
                     modifier = Modifier
                         .width(1.dp)
                         .height(22.dp)
-                        .background(DividerColor)
+                        .background(KumoDeep.copy(alpha = 0.22f))
                 )
             }
 
@@ -86,19 +88,21 @@ fun <T> SegmentedToggle(
                 else -> RoundedCornerShape(0.dp)
             }
 
+            val itemMod = if (fillWidth) Modifier.weight(1f) else Modifier
             Box(
-                modifier = Modifier
+                modifier = itemMod
                     .clip(shape)
                     .background(if (isActive) KumoCloud else Color.Transparent)
                     .clickable { onSelect(value) }
-                    .padding(horizontal = 18.dp, vertical = 8.dp),
+                    .padding(horizontal = if (fillWidth) 8.dp else 14.dp, vertical = 8.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = label,
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
-                    color = if (isActive) KumoDeep else KumoCloud
+                    maxLines = 1,
+                    color = if (isActive) KumoDeep else KumoInk
                 )
             }
         }
@@ -203,15 +207,15 @@ private fun SettingsToggleButton(checked: Boolean, onToggle: () -> Unit) {
         modifier = Modifier
             .size(38.dp)
             .clip(shape)
-            .background(if (checked) KumoCloud else KumoGlassCard)
-            .border(1.5.dp, KumoGlassBorder, shape)
+            .background(if (checked) KumoDeep else Color.White.copy(alpha = 0.42f))
+            .border(1.5.dp, if (checked) KumoDeep else KumoGlassBorder, shape)
             .clickable(onClick = onToggle),
         contentAlignment = Alignment.Center
     ) {
         Icon(
             imageVector = Icons.Rounded.Settings,
             contentDescription = "Settings",
-            tint = if (checked) KumoDeep else KumoCloud,
+            tint = if (checked) KumoCloud else KumoInk,
             modifier = Modifier.size(20.dp)
         )
     }

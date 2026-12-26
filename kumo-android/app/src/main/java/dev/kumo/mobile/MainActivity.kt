@@ -107,17 +107,12 @@ private fun KumoMobileApp(vm: KumoViewModel = viewModel()) {
             .fillMaxSize()
             .background(KumoBackgroundBrush)
             .safeDrawingPadding()
-            .imePadding()
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .imePadding(),
     ) {
-        // Main frosted-glass card matching desktop `.kumo-card`
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .clip(RoundedCornerShape(26.dp))
-                .background(KumoGlassCard)
-                .border(1.5.dp, KumoGlassBorder, RoundedCornerShape(26.dp))
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(horizontal = 10.dp, vertical = 8.dp),
         ) {
             KumoTopBar(
                 activePage = state.activePage,

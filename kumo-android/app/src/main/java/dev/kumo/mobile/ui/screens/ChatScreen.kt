@@ -36,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -91,16 +92,15 @@ fun ChatScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // 1) Compact top strip
+        // 1) Compact top strip (logo lives solely in top-left TopBar)
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            KumoLogo(size = 32.dp)
             EngineBadge(activeEngineLabel)
             Spacer(Modifier.weight(1f))
             ProposalQueueBanner(
@@ -320,8 +320,12 @@ private fun MessageBubble(message: ChatUiMessage) {
             Box(
                 modifier = Modifier
                     .clip(shape)
-                    .background(KumoGlassCard)
-                    .border(1.5.dp, KumoGlassBorder, shape)
+                    .background(if (isUser) Color.White.copy(alpha = 0.86f) else KumoDeep.copy(alpha = 0.90f))
+                    .border(
+                        1.5.dp,
+                        if (isUser) KumoGlassBorder else Color.White.copy(alpha = 0.55f),
+                        shape
+                    )
                     .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
                 Text(
@@ -335,7 +339,7 @@ private fun MessageBubble(message: ChatUiMessage) {
                 ?.let { meta ->
                     Text(
                         text = meta,
-                        color = if (isUser) KumoInk.copy(alpha = 0.55f) else KumoCloud.copy(alpha = 0.72f),
+                        color = KumoInk.copy(alpha = 0.72f),
                         fontSize = 11.sp
                     )
                 }

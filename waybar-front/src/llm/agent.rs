@@ -3,11 +3,13 @@
 //! incremental `StreamEvent`s for the GTK chat UI.
 
 use gtk::glib;
+use std::sync::{Arc, RwLock};
 
 use crate::api::ApiClient;
 use crate::context::ContextSnapshot;
 use crate::llm::client::{ChatTurnMessage, LlmClient};
 use crate::llm::tools::{execute_tool, tool_definitions};
+use crate::local_config::LocalConfig;
 use crate::model::Proposal;
 use crate::profile::UserProfile;
 
@@ -29,18 +31,47 @@ pub enum StreamEvent {
 
 #[derive(Clone)]
 pub struct KumoAgent {
-    client: LlmClient,
+    client: Arc<RwLock<LlmClient>>,
 }
 
 impl KumoAgent {
+    #[allow(dead_code)]
     pub fn from_env() -> Self {
         Self {
-            client: LlmClient::from_env(),
+            client: Arc::new(RwLock::new(LlmClient::from_env())),
         }
     }
 
+    pub fn from_local_config(cfg: &LocalConfig) -> Self {
+        Self {
+            client: Arc::new(RwLock::new(LlmClient::new(
+                &cfg.llm_base_url,
+                &cfg.llm_model,
+                cfg.resolved_llm_api_key(),
+            ))),
+        }
+    }
+
+    pub fn update_from_local_config(&self, cfg: &LocalConfig) {
+        let next = LlmClient::new(
+            &cfg.llm_base_url,
+            &cfg.llm_model,
+            cfg.resolved_llm_api_key(),
+        );
+        if let Ok(mut guard) = self.client.write() {
+            *guard = next;
+        }
+    }
+
+    fn current_client(&self) -> LlmClient {
+        self.client
+            .read()
+            .map(|g| g.clone())
+            .unwrap_or_else(|_| LlmClient::from_env())
+    }
+
     pub fn endpoint_summary(&self) -> String {
-        self.client.endpoint_summary()
+        self.current_client().endpoint_summary()
     }
 
     /// Runs a user chat turn (with optional silently-injected PDF context) through
@@ -148,7 +179,7 @@ impl KumoAgent {
         let mut produced_messages = Vec::new();
 
         for _round in 0..MAX_TOOL_ROUNDS {
-            let assistant_msg = self.client.complete_streaming(
+            let assistant_msg = self.current_client().complete_streaming(
                 messages,
                 Some(&tools),
                 profile.temperature,

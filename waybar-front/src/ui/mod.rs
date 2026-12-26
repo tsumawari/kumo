@@ -1,5 +1,6 @@
 pub mod calendar_grid;
 pub mod chat_page;
+pub mod connections_card;
 pub mod logo;
 pub mod pdf_picker;
 pub mod proposal_card;

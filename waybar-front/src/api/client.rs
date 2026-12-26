@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::fmt;
+use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 const DEFAULT_API_URL: &str = "http://127.0.0.1:47821";
@@ -33,14 +34,15 @@ struct ErrorBody {
     error: String,
 }
 
-/// Reusable HTTP client for the Kumo Go backend (`KUMO_API_URL`, default `:8080`).
+/// Reusable HTTP client for the Kumo Go backend (`KUMO_API_URL`, default `:47821`).
 #[derive(Clone)]
 pub struct ApiClient {
-    base_url: String,
+    base_url: Arc<RwLock<String>>,
     agent: ureq::Agent,
 }
 
 impl ApiClient {
+    #[allow(dead_code)]
     pub fn from_env() -> Self {
         let base = std::env::var("KUMO_API_URL")
             .ok()
@@ -50,18 +52,32 @@ impl ApiClient {
     }
 
     pub fn new(base_url: impl Into<String>) -> Self {
-        let base_url = base_url.into().trim_end_matches('/').to_string();
+        let base_url = base_url.into().trim().trim_end_matches('/').to_string();
         let agent: ureq::Agent = ureq::Agent::config_builder()
             .timeout_global(Some(DEFAULT_TIMEOUT))
             .http_status_as_error(false)
             .build()
             .into();
-        Self { base_url, agent }
+        Self {
+            base_url: Arc::new(RwLock::new(base_url)),
+            agent,
+        }
     }
 
-    #[allow(dead_code)]
-    pub fn base_url(&self) -> &str {
-        &self.base_url
+    pub fn base_url(&self) -> String {
+        self.base_url
+            .read()
+            .map(|g| g.clone())
+            .unwrap_or_else(|_| DEFAULT_API_URL.to_string())
+    }
+
+    pub fn set_base_url(&self, base_url: impl Into<String>) {
+        let cleaned = base_url.into().trim().trim_end_matches('/').to_string();
+        if !cleaned.is_empty() {
+            if let Ok(mut guard) = self.base_url.write() {
+                *guard = cleaned;
+            }
+        }
     }
 
     /// Checks whether the Go backend `/health` endpoint is reachable.
@@ -75,7 +91,7 @@ impl ApiClient {
     }
 
     pub(crate) fn url(&self, path: &str) -> String {
-        format!("{}{}", self.base_url, path)
+        format!("{}{}", self.base_url(), path)
     }
 
     pub(crate) fn get_json_with_query<T: DeserializeOwned>(

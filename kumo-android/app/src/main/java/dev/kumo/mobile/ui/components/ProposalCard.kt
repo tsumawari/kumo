@@ -164,8 +164,12 @@ private fun ProposalPillButton(
     solid: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val bg = if (solid) KumoBlack else Color.White.copy(alpha = 0.24f)
-    val fg = if (enabled) Color.White else Color.White.copy(alpha = 0.55f)
+    val bg = when {
+        solid -> KumoBlack
+        label.equals("Delete", ignoreCase = true) -> KumoDanger
+        else -> KumoDeep
+    }
+    val fg = if (enabled) Color.White else Color.White.copy(alpha = 0.65f)
 
     Box(
         modifier = modifier

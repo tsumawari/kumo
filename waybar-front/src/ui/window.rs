@@ -15,8 +15,8 @@ use std::time::{Duration, Instant};
 
 use crate::api::{ApiClient, events::parse_events_ws_payload};
 use crate::bar_socket;
-use crate::context::ContextFeed;
 use crate::llm::KumoAgent;
+use crate::local_config::LocalConfig;
 use crate::model::Page;
 use crate::profile::UserProfile;
 use crate::ui::chat_page::ChatPage;
@@ -82,8 +82,9 @@ impl AppWindow {
         stack.set_vexpand(true);
         stack.set_hexpand(true);
 
-        let api = ApiClient::from_env();
-        let agent = KumoAgent::from_env();
+        let local_config = Rc::new(RefCell::new(LocalConfig::load()));
+        let api = ApiClient::new(local_config.borrow().backend_url.clone());
+        let agent = KumoAgent::from_local_config(&local_config.borrow());
         let profile = Rc::new(RefCell::new(UserProfile::load()));
         let active_user_id = Rc::new(Cell::new(None));
         let schedule_page = SchedulePage::new();
@@ -111,18 +112,12 @@ impl AppWindow {
             },
         );
 
-        let integrations_status = format!(
-            "Backend: {} · LLM: {}\nSources: {}",
-            api.base_url(),
-            agent.endpoint_summary(),
-            ContextFeed::from_env().status_summary()
-        );
-
         let settings_page = SettingsPage::new(
             api.clone(),
+            agent.clone(),
             active_user_id.clone(),
             profile.clone(),
-            integrations_status,
+            local_config,
             {
                 let chat = chat_page.clone();
                 move || chat.clear_history()
@@ -135,6 +130,10 @@ impl AppWindow {
                         chat.sync_context_on_open(uid, true);
                     }
                 }
+            },
+            {
+                let trigger = trigger_refresh.clone();
+                move || trigger()
             },
         );
 

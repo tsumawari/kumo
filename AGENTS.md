@@ -44,7 +44,7 @@ Kumo is a Waybar-integrated AI task & calendar assistant composed of:
 | `src/api/tasks.rs` | Task API calls: `get_user_tasks`, `get_user_tasks_in_range`, `get_task`, `add_task`, `delete_task`, `update_task` + DRY single-attribute wrappers (`update_task_{title,category,deadline,enjoyment,priority,work_time,finished}`). |
 | `src/api/events.rs` | Event API calls: `get_user_events`, `get_user_events_in_range`, `get_event`, `add_event`, `delete_event`, `update_event` + DRY single-attribute wrappers (`update_event_{title,category,start,end,priority}`). |
 | `src/api/weights.rs` & `settings.rs` | Per-user unified settings & weights API calls (`UserSettings`, `SettingsPatch`, `UserWeights`, `get/update/patch/reset_user_settings`). |
-| `src/profile.rs` | `UserProfile` persisted to `~/.config/kumo/profile.json` (personality/priorities, custom system prompt context, rolling context window days, once-per-day auto-sync toggle + `last_auto_sync_date`, LLM temperature & max tokens). |
+| `src/profile.rs` & `local_config.rs` | DB-synced `UserProfile` (`~/.config/kumo/profile.json` cache) and device-local `LocalConfig` (`~/.config/kumo/local_config.json`, `0600`) for Backend URL, LLM API presets/model/key, Gmail token, and Beeper URL/token. |
 | `src/secrets.rs` | Plain `KEY=value` secrets loader (`~/.config/kumo/secrets`) called at startup before GTK init so Waybar-launched instances pick up Beeper/Gmail/LLM tokens. |
 | `src/pdf.rs` | `ParsedPdf` PDF-to-text extractor (`pdf-extract`) formatting imported PDFs for silent injection into Kumo's LLM context. |
 | `src/context/mod.rs` | Unified JSON `ContextItem`, `ContextSnapshot` (compact JSON), `ContextSource` trait, and stateless rolling `-3d / +14d` `ContextFeed`. |
@@ -62,7 +62,7 @@ Kumo is a Waybar-integrated AI task & calendar assistant composed of:
 | `src/ui/window.rs` | `AppWindow`: fullscreen transparent `Layer::Overlay` backdrop with `KeyboardMode::Exclusive` + `980×640` card (namespace `"kumo"`), dismisses only on click outside / Escape / Waybar toggle (ignores hover), single shared `TopBar` + `gtk::Stack`, background `ApiClient` + on-open `ContextFeed` sync, CSS hot-reload. |
 | `src/ui/segmented_toggle.rs` | Reusable pill-shaped `SegmentedToggle<T>` — used for **both** `Chat \| Schedule` and `Daily \| Weekly \| Monthly`. |
 | `src/ui/top_bar.rs` | Single shared top bar (`Chat \| Schedule` toggle on left, `Settings` toggle button on right) mounted once across all pages. |
-| `src/ui/settings_page.rs` | Full 2-column Settings view: custom system prompt context, personality/priorities, rolling context window & LLM controls, manual `Scan Now` + `Clear Chat`, and all 10 live backend gate/priority weights (`Save & Recalculate` / `Reset Defaults`). |
+| `src/ui/settings_page.rs` & `connections_card.rs` | Full 2-column Settings view: synced prompts/persona/context/LLM controls, device-local `APIs, Models & Tokens` card (Backend URL, LLM preset switcher, API key, Gmail & Beeper tokens applied live), `Scan Now` + `Clear Chat`, and all 10 live backend gate/priority weights (`Save & Recalculate` / `Reset Defaults`). |
 | `src/ui/logo.rs` | `KumoLogo`: fixed-size `DrawingArea` rendering `kumo-logo.png` with Cairo `Filter::Nearest` so pixel art stays sharp without inflating parent grids. |
 | `src/ui/proposal_card.rs` | Reusable `ProposalCard` supporting Task, Schedule Event, and Delete Event cards with Accept/Add and Cancel buttons. |
 | `src/ui/proposal_queue.rs` | Scrollable session-only `ProposalQueue` (`push`, `set_busy`, `remove`) managing `ProposalCard` items and count badge. |
@@ -114,7 +114,7 @@ Kumo is a Waybar-integrated AI task & calendar assistant composed of:
 | `app/src/main/res/` | Crisp nearest-neighbor Android adaptive & legacy cloud launcher icons generated from `waybar-front/assets/kumo-logo.png` + Kumo sky-blue color palette. |
 | `app/src/main/java/dev/kumo/mobile/core/` | `KumoCoreNative.kt` JNI bindings, `Models.kt`, `SettingsStore.kt`, and coroutine `KumoRepository.kt`. |
 | `app/src/main/java/dev/kumo/mobile/llm/` | `LiteRtLmEngine.kt` (`litertlm-android` GPU/CPU delegate for Gemma 4 E2B/E4B `.litertlm`), `MobileLlmOrchestrator.kt`, and `ModelDownloader.kt` (Gemma 4 catalog downloader + Android SAF file importer). |
-| `app/src/main/java/dev/kumo/mobile/ui/` | Sky-blue frosted-glass `KumoTheme.kt`, reusable `SegmentedToggle.kt` / `GlassCard` / `KumoLogo` / `KumoTopBar`, `ProposalCard.kt`, `CalendarGrid.kt`, `ChatScreen.kt`, `ScheduleScreen.kt`, `SettingsScreen.kt`, `ModelSettingsCard.kt`, and `KumoViewModel.kt`. |
+| `app/src/main/java/dev/kumo/mobile/ui/` | Sky-blue frosted-glass `KumoTheme.kt`, reusable `SegmentedToggle.kt` / `GlassCard` / `KumoLogo` / `KumoTopBar`, `ProposalCard.kt`, `CalendarGrid.kt`, `ChatScreen.kt`, `ScheduleScreen.kt`, portrait-optimized high-contrast `SettingsScreen.kt` / `ModelSettingsCard.kt` / `WeightsSettingsCard.kt`, and `KumoViewModel.kt`. |
 
 ---
 

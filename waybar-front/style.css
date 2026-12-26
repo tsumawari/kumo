@@ -184,6 +184,24 @@ spinbutton.settings-spin > text {
   min-width: 54px;
 }
 
+entry.settings-entry,
+passwordentry.settings-entry {
+  min-height: 28px;
+  padding: 2px 10px;
+  border-radius: 10px;
+  border: 1px solid alpha(@k-cloud, 0.85);
+  background-color: alpha(@k-cloud, 0.86);
+  color: @k-ink;
+  caret-color: @k-ink;
+  font-size: 12.5px;
+}
+
+.compact-toggle .segmented-btn {
+  min-height: 26px;
+  padding: 2px 10px;
+  font-size: 12px;
+}
+
 .settings-integrations-card {
   margin-top: 4px;
   padding: 6px 9px;

@@ -8,6 +8,7 @@ mod api;
 mod bar_socket;
 mod context;
 mod llm;
+mod local_config;
 mod model;
 mod pdf;
 mod profile;
