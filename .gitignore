@@ -6,10 +6,27 @@
 
 # Rust build output
 /waybar-front/target/
+/tools/basalt-mcp/target/
+/kumo-android/rust/target/
 
 # Go: local GOPATH / module cache / installed tools (see backend/flake.nix)
+/.go/
 /backend/.go/
 /backend/bin/
+
+# Android / Gradle build outputs & local config
+/kumo-android/.gradle/
+/kumo-android/build/
+/kumo-android/app/build/
+/kumo-android/local.properties
+/kumo-android/app/src/main/jniLibs/
+*.keystore
+*.jks
+
+# Large on-device model weights
+*.gguf
+*.litertlm
+*.task
 
 # dev.sh pid + log files
 .run/

@@ -3,6 +3,7 @@
 Kumo is a Waybar-integrated AI task & calendar assistant composed of:
 - `waybar-front/` — Native Rust + GTK4 + `gtk4-layer-shell` popup UI.
 - `backend/` — Go REST API backend + PostgreSQL persistence (`pgx/v5`), containerized via `backend/Dockerfile` and root `docker-compose.yml`.
+- `tools/basalt-mcp/` — Local Rust stdio MCP server (`basalt-qwen`) bridging Antigravity to Qwen4-35B-A3B on Basalt (`http://127.0.0.1:28474/v1`, reasoning enabled).
 - `sketch/` — Gitignored throwaway prototype (do **not** add production code here).
 
 ---
