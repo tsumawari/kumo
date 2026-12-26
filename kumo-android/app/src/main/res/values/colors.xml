@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="k_sky_top">#97C9ED</color>
+    <color name="k_sky_mid">#A3CAEB</color>
+    <color name="k_sky_bot">#B5D7F2</color>
+    <color name="k_deep">#2C82C4</color>
+    <color name="k_sky">#4AA3DD</color>
+    <color name="k_ink">#15304A</color>
+    <color name="k_cloud">#FFFFFF</color>
+    <color name="k_black">#111418</color>
+</resources>

@@ -1,0 +1,34 @@
+[package]
+name = "kumo-core"
+version = "0.1.0"
+edition = "2024"
+description = "Shared cross-platform Rust core (models, REST/WS client, PDF, agent, embedded GGUF LLM, Android JNI) for Kumo Mobile"
+
+[lib]
+name = "kumo_core"
+crate-type = ["rlib", "cdylib"]
+
+[features]
+default = []
+# Enables on-device GGUF inference via llama-cpp-2 (compiled with Android NDK + Vulkan/CPU).
+embedded-gguf = ["dep:llama-cpp-2", "dep:encoding_rs"]
+# Enables Vulkan GPU offloading inside llama-cpp-2 when embedded-gguf is enabled.
+gguf-vulkan = ["embedded-gguf", "llama-cpp-2/vulkan"]
+
+[dependencies]
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+chrono = { version = "0.4", features = ["serde"] }
+ureq = { version = "3.6.0", default-features = false, features = ["json", "rustls"] }
+base64 = "0.22"
+pdf-extract = "0.7"
+llama-cpp-2 = { version = "0.1.161", optional = true }
+encoding_rs = { version = "0.8", optional = true }
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
+android_logger = "0.14"
+log = "0.4"
+
+[dev-dependencies]
+# Unit tests run cleanly on host Linux without Android JNI
