@@ -57,6 +57,7 @@
         ANDROID_NDK_ROOT = androidNdk;
         JAVA_HOME = "${pkgs.jdk21}";
         LIBCLANG_PATH = "${pkgs.llvmPackages.libclang.lib}/lib";
+        VULKAN_INCLUDE_DIR = "${pkgs.vulkan-headers}/include";
         GRADLE_OPTS = "-Dorg.gradle.project.android.aapt2FromMavenOverride=${androidSdk}/build-tools/${buildToolsVersion}/aapt2";
 
         shellHook = ''

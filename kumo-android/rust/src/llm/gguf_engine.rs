@@ -85,7 +85,7 @@ mod real_impl {
     use llama_cpp_2::llama_backend::LlamaBackend;
     use llama_cpp_2::llama_batch::LlamaBatch;
     use llama_cpp_2::model::params::LlamaModelParams;
-    use llama_cpp_2::model::{AddBos, LlamaModel};
+    use llama_cpp_2::model::LlamaModel;
     use llama_cpp_2::sampling::LlamaSampler;
     use std::num::NonZeroU32;
     use std::path::Path;
@@ -188,10 +188,8 @@ mod real_impl {
             .new_context(&loaded.backend, ctx_params)
             .map_err(|e| format!("failed creating llama context: {e}"))?;
 
-        let tokens = loaded
-            .model
-            .str_to_token(prompt, AddBos::Always)
-            .map_err(|e| format!("tokenization failed: {e}"))?;
+        let vocab = loaded.model.vocab();
+        let tokens = vocab.tokenize(prompt.as_bytes(), true, true);
 
         let mut batch = LlamaBatch::new(tokens.len().max(512), 1);
         let last_idx = tokens.len().saturating_sub(1) as i32;
@@ -211,21 +209,25 @@ mod real_impl {
 
         let mut n_cur = batch.n_tokens();
         let max_cur = n_cur + max_tokens.min(2048) as i32;
-        let mut decoder = encoding_rs::UTF_8.new_decoder();
+        let mut utf8_buf: Vec<u8> = Vec::new();
         let mut generated = String::new();
 
         while n_cur < max_cur {
             let token = sampler.sample(&ctx, batch.n_tokens() - 1);
             sampler.accept(token);
-            if loaded.model.is_eog_token(token) {
+            if vocab.is_eog(token) {
                 break;
             }
-            if let Ok(piece) = loaded.model.token_to_piece(token, &mut decoder, true, None) {
-                if piece.contains("<end_of_turn>") {
+            let raw_bytes = vocab.token_to_piece(token, true, None);
+            utf8_buf.extend_from_slice(&raw_bytes);
+            if let Ok(piece) = std::str::from_utf8(&utf8_buf) {
+                let piece_owned = piece.to_string();
+                utf8_buf.clear();
+                if piece_owned.contains("<end_of_turn>") {
                     break;
                 }
-                generated.push_str(&piece);
-                on_delta(&piece);
+                generated.push_str(&piece_owned);
+                on_delta(&piece_owned);
             }
 
             batch.clear();
